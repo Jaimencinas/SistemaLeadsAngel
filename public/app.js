@@ -142,7 +142,7 @@ function renderAll() {
 function applyFilters(list, { ignoreEstado = false } = {}) {
   const f = S.f, q = norm(f.q).trim(), words = q.split(/\s+/).filter(Boolean);
   return list.filter(l => {
-    if (f.linea && !(l.linea === f.linea || (f.linea !== "Ambas" && l.linea === "Ambas"))) return false;
+    if (f.linea && l.linea !== f.linea) return false;
     if (f.origen && l.origen !== f.origen) return false;
     if (f.tipo && l.tipo !== f.tipo) return false;
     if (f.zona && zona(l) !== f.zona) return false;
@@ -258,14 +258,14 @@ function renderKanban() {
   const list = applyFilters(S.leads, { ignoreEstado: true });
   const MAXC = 60;
   root.innerHTML = filtersHtml() + `<div class="kanban">${S.L.STAGES.map(st => {
-    const items = list.filter(l => l.estado === st).sort((a, b) => urgency(a) - urgency(b) || String(a.accionFecha || "9").localeCompare(String(b.accionFecha || "9")) || b.valor - a.valor);
+    const items = list.filter(l => l.estado === st).sort((a, b) => recency(b).localeCompare(recency(a)) || a.empresa.localeCompare(b.empresa, "es"));
     const sum = items.reduce((s, l) => s + l.valor, 0);
     return `<div class="col" data-st="${esc(st)}">
       <div class="col-h"><b>${esc(st)} <span class="pill ${stCls(st)}">${items.length}</span></b><div class="sum">${eur(sum)}</div></div>
       <div class="col-b">${items.slice(0, MAXC).map(kCard).join("")}${items.length > MAXC ? `<div class="more">+ ${items.length - MAXC} más (usa los filtros)</div>` : ""}${!items.length ? `<div class="more">Arrastra aquí</div>` : ""}</div>
     </div>`;
   }).join("")}</div>
-  <p class="hint">Arrastra una tarjeta a otra columna para cambiar su estado. Al soltar en «Perdido» se pide el motivo.</p>`;
+  <p class="hint">Arriba de cada columna, lo último que se ha movido o tocado. Arrastra una tarjeta a otra columna para cambiar su estado; al soltar en «Perdido» se pide el motivo.</p>`;
   bindFilters(root, renderKanban);
   let dragId = null;
   $$(".kc", root).forEach(c => {
@@ -279,15 +279,18 @@ function renderKanban() {
   });
   bindRows(root);
 }
+// Último movimiento del lead: cambio en la ficha, actividad registrada o alta
+function recency(l) { return [l.mod, l.acts[0] && l.acts[0].fecha, l.alta].filter(Boolean).map(String).sort().pop() || ""; }
+function ago(s) { if (!s) return ""; const d = daysBetween(String(s).slice(0, 10), todayS()); return d <= 0 ? "hoy" : d === 1 ? "ayer" : d < 30 ? `hace ${d} días` : short(String(s).slice(0, 10)); }
 function kCard(l) {
   const st = dueState(l), c = mainContact(l);
   return `<div class="kc ${esc(l.linea)} ${st === "none" ? "missing" : ""}" draggable="true" data-open="${l.id}">
     <div class="t">${esc(l.empresa)}</div>
     <div class="r">${lnPill(l.linea)}${l.valor ? `<span class="val">${eurK(l.valor)}</span>` : ""}</div>
-    ${l.tipo || zona(l) ? `<div class="hint" style="margin-top:4px">${esc([l.tipo, zona(l)].filter(Boolean).join(" · "))}</div>` : ""}
+    <div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap;align-items:center">${l.tipo ? `<span class="tag">${esc(l.tipo)}</span>` : `<span class="tag" style="color:var(--bad);border-color:#e8c4c0">Sin tipo</span>`}${zona(l) ? `<span class="hint">${esc(zona(l))}</span>` : ""}</div>
     ${c && c.nombre ? `<div class="hint">${esc(c.nombre)}</div>` : ""}
     ${st !== "closed" ? `<div style="margin-top:5px">${dueHtml(l)}</div>` : l.estado === "Perdido" && l.motivo ? `<div class="hint" style="margin-top:4px">Motivo: ${esc(l.motivo)}</div>` : ""}
-    ${isAdmin() && l.comercial ? `<div class="r"><span class="tag">${esc(l.comercial)}</span></div>` : ""}
+    <div class="r"><span class="due ok">Mov.: ${esc(ago(recency(l)))}</span>${isAdmin() && l.comercial ? `<span class="tag">${esc(l.comercial)}</span>` : ""}</div>
   </div>`;
 }
 async function moveTo(id, estado, opts = {}) {
@@ -600,6 +603,11 @@ function segHtml(l) {
   const st = dueState(l), c = mainContact(l), open = isOpen(l);
   const contacts = l.contacts.filter(x => x.tel || x.email);
   return `
+  <div class="box ${!l.tipo || !l.linea ? "alert" : ""}"><h3>Tipo de lead ${!l.tipo || !l.linea ? `<span class="hint" style="color:var(--bad)">sin clasificar</span>` : `<span class="hint">se guarda al elegir</span>`}</h3>
+    <div class="fgrid">
+      <label class="f">Línea<div class="seg" id="qcLinea" style="align-self:flex-start">${S.L.LINES.map(x => `<button type="button" data-val="${x}" class="${l.linea === x ? "on" : ""}"><span class="lnd ${x}"></span>${x}</button>`).join("")}</div></label>
+      <label class="f">Tipo de cliente<select id="qcTipo"><option value="">— Elegir —</option>${S.L.TYPES.map(x => `<option ${x === l.tipo ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+    </div></div>
   ${contacts.length ? `<div class="box"><h3>Contactar</h3>${contacts.map(x => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><b style="min-width:0">${esc(x.nombre)}</b>${x.cargo ? `<span class="hint">${esc(x.cargo)}</span>` : ""}
       <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${hasPhone(x.tel) ? `<a class="btn sm" href="${telHref(x.tel)}">📞 ${esc(x.tel)}</a><a class="btn sm" target="_blank" rel="noopener" href="${waHref(x.tel)}">💬 WhatsApp</a>` : ""}${emailKeys(x.email).map(e => `<a class="btn sm" href="mailto:${esc(e)}">✉ ${esc(e)}</a>`).join("")}</span></div>`).join("")}</div>` : ""}
   <div class="box ${open && st === "none" ? "alert" : ""}">
@@ -635,6 +643,12 @@ function bindSeg(l) {
   const root = $("#drB");
   root.addEventListener("input", () => { drawerDirty = true; }, { once: false });
   bindDates(root, "na"); bindDates(root, "ac");
+  const quick = async (patch, label) => {
+    try { const r = await post({ action: "saveLead", id: l.id, lead: patch }); upsertLead(r.lead); drawerDirty = false; toast(label); renderAll(); renderDrawer(); }
+    catch (e) { toast(e.message); drawerDirty = false; renderDrawer(); }
+  };
+  $("#qcLinea", root).onclick = e => { const b = e.target.closest("button"); if (!b || b.dataset.val === l.linea) return; quick({ linea: b.dataset.val }, `Línea: ${b.dataset.val}`); };
+  $("#qcTipo", root).onchange = e => quick({ tipo: e.target.value }, e.target.value ? `Tipo de cliente: ${e.target.value}` : "Tipo de cliente quitado");
   const ns = $("#naSave", root);
   if (ns) ns.onclick = async () => {
     const accion = $("#naAcc", root).value, fecha = $("#naFec", root).value;
@@ -757,9 +771,10 @@ function toggleDict(ta, btn, hint) {
 function stopDict() { return new Promise(r => { if (!rec) return r(); const x = rec; x.onend = () => { if (recBtn) { recBtn.classList.remove("on"); recBtn.textContent = "🎤 Dictar"; } rec = null; r(); }; try { x.stop(); } catch (e) { rec = null; r(); } setTimeout(r, 1500); }); }
 
 /* ---------- pestaña Ficha ---------- */
+function lineFromProducts(ps) { const L = ps.some(p => p.startsWith("Litio")), P = ps.some(p => p.startsWith("Plomo")); return L && P ? "Ambas" : L ? "Litio" : P ? "Plomo" : ""; }
 function sel(id, list, v, empty = "—") { return `<select id="${id}"><option value="">${empty}</option>${list.map(x => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`; }
 function productsHtml(linea, chosen) {
-  const groups = linea === "Litio" ? ["Litio"] : linea === "Plomo" ? ["Plomo"] : ["Litio", "Plomo"];
+  const groups = ["Litio", "Plomo"];
   return groups.map(g => `<div style="margin-top:6px"><div class="hint" style="margin-bottom:4px">${lnPill(g)}</div><div class="types">${S.L.PRODUCTS[g].map(p => `<button type="button" data-p="${esc(p)}" class="${chosen.includes(p) ? "on" : ""}">${esc(p.replace(/^\w+ · /, ""))}</button>`).join("")}</div></div>`).join("");
 }
 function fichaHtml(l) {
@@ -807,7 +822,13 @@ function bindFicha(l) {
   let linea = l.linea, productos = [...l.productos], marcas = [...l.marcas], adjuntos = [...l.adjuntos];
   root.addEventListener("input", () => { drawerDirty = true; });
   $("#fLinea", root).onclick = e => { const b = e.target.closest("button"); if (!b) return; linea = b.dataset.val; $$("#fLinea button", root).forEach(x => x.classList.toggle("on", x === b)); $("#fProd", root).innerHTML = productsHtml(linea, productos); drawerDirty = true; };
-  $("#fProd", root).onclick = e => { const b = e.target.closest("[data-p]"); if (!b) return; const p = b.dataset.p; productos = productos.includes(p) ? productos.filter(x => x !== p) : [...productos, p]; b.classList.toggle("on"); drawerDirty = true; };
+  $("#fProd", root).onclick = e => {
+    const b = e.target.closest("[data-p]"); if (!b) return; const p = b.dataset.p;
+    productos = productos.includes(p) ? productos.filter(x => x !== p) : [...productos, p]; b.classList.toggle("on"); drawerDirty = true;
+    // la línea sale de los productos: solo litio -> Litio, solo plomo -> Plomo, de los dos -> Ambas
+    const auto = lineFromProducts(productos);
+    if (auto && auto !== linea) { linea = auto; $$("#fLinea button", root).forEach(x => x.classList.toggle("on", x.dataset.val === linea)); toast(`Línea: ${linea} (según los productos)`); }
+  };
   const fm = $("#fMar", root); if (fm) fm.onclick = e => { const b = e.target.closest("[data-b]"); if (!b) return; const p = b.dataset.b; marcas = marcas.includes(p) ? marcas.filter(x => x !== p) : [...marcas, p]; b.classList.toggle("on"); drawerDirty = true; };
   const deleted = [];
   $("#addC", root).onclick = () => { $("#cts", root).insertAdjacentHTML("beforeend", `<div class="ct" data-cid=""><input data-k="nombre" placeholder="Nombre / cargo"><input data-k="cargo" placeholder="Cargo / área"><input data-k="tel" placeholder="Teléfono"><input data-k="email" placeholder="Email"><span style="display:flex;gap:4px;align-items:center"><label title="Contacto principal"><input type="radio" name="princ" ${$$(".ct", root).length ? "" : "checked"}></label><button type="button" class="btn ghost sm" data-delc>✕</button></span></div>`); $$(".ct", root).at(-1).querySelector("input").focus(); drawerDirty = true; };

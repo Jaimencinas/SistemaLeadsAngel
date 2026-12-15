@@ -21,7 +21,7 @@ Object.assign(process.env, {
 const rid = () => "rec" + crypto.randomBytes(10).toString("base64").replace(/[^A-Za-z0-9]/g, "").padEnd(14, "x").slice(0, 14);
 const hash = c => crypto.createHash("sha256").update("comercial-volta:" + c).digest("hex");
 const DB = { Empresas: [], Contactos: [], Actividades: [], Usuarios: [], Archivos: [] };
-const rec = (table, fields) => { const r = { id: rid(), createdTime: new Date().toISOString(), fields: clean(fields) }; DB[table].push(r); return r; };
+const rec = (table, fields) => { const r = { id: rid(), createdTime: new Date().toISOString(), fields: clean(fields) }; if (table === "Empresas") r.fields["Última modificación"] = r.createdTime; DB[table].push(r); return r; };
 function clean(f) { const o = {}; for (const [k, v] of Object.entries(f || {})) if (v !== null && v !== "" && !(Array.isArray(v) && !v.length) && v !== false) o[k] = v; return o; }
 
 function seed() {
@@ -79,7 +79,7 @@ function airtable(req, res, url, body) {
     return send(res, 200, rec(table, fixAtt(body.fields)));
   }
   if (req.method === "PATCH") {
-    const patch = (rid, fields) => { const r = T.find(x => x.id === rid); if (!r) return null; r.fields = clean({ ...r.fields, ...fixAtt(fields) }); return r; };
+    const patch = (rid, fields) => { const r = T.find(x => x.id === rid); if (!r) return null; r.fields = clean({ ...r.fields, ...fixAtt(fields) }); if (table === "Empresas") r.fields["Última modificación"] = new Date().toISOString(); return r; };
     if (Array.isArray(body.records)) { if (body.records.length > 10) return send(res, 422, { error: { type: "INVALID_RECORDS" } }); return send(res, 200, { records: body.records.map(r => patch(r.id, r.fields)) }); }
     const r = patch(id, body.fields); return r ? send(res, 200, r) : send(res, 404, { error: { type: "NOT_FOUND" } });
   }

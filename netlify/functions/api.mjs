@@ -22,7 +22,7 @@ function leadOut(r) {
     estado: f.Estado || "Nuevo", etapaMax: f["Etapa máxima"] || "", motivo: f["Motivo pérdida"] || "", motivoDetalle: f["Detalle pérdida"] || "",
     accion: f["Próxima acción"] || "", accionFecha: f["Fecha próxima acción"] || null, accionNota: f["Nota próxima acción"] || "",
     comercial: f.Comercial || "", notas: f.Notas || "", adjuntos: (f.Adjuntos || []).map(att),
-    alta: f["Fecha alta"] || r.createdTime || null, primerContacto: f["Primer contacto"] || null, cierre: f["Fecha cierre"] || null,
+    alta: f["Fecha alta"] || r.createdTime || null, mod: f["Última modificación"] || r.createdTime || null, primerContacto: f["Primer contacto"] || null, cierre: f["Fecha cierre"] || null,
     ref: f["Ref Excel"] || null, holdedId: f["Holded ID"] || "", kommoId: f["Kommo ID"] || "", clickup: f.ClickUp || "",
     contacts: [], acts: [],
   };

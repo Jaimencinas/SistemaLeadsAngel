@@ -16,7 +16,7 @@
   const ok = b => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
   const fail = e => new Response(JSON.stringify({ error: e.message }), { status: e.status || 500, headers: { "content-type": "application/json" } });
   const session = h => { const t = (h || "").replace(/^Bearer /, ""); try { return JSON.parse(decodeURIComponent(escape(atob(t)))); } catch (e) { return null; } };
-  const find = (id, s) => { const l = db.leads.find(x => x.id === id); if (!l) throw new Err(404, "Lead no encontrado"); if (s.role !== "admin" && l.comercial !== s.name) throw new Err(403, "Este lead no es tuyo."); return l; };
+  const find = (id, s) => { const l = db.leads.find(x => x.id === id); if (!l) throw new Err(404, "Lead no encontrado"); if (s.role !== "admin" && l.comercial !== s.name) throw new Err(403, "Este lead no es tuyo."); l.mod = now(); return l; };
   const digits = s => String(s || "").replace(/\D/g, "");
   const pk = s => { const d = digits(s); return d.length >= 6 ? d.slice(-9) : ""; };
   const ek = s => String(s || "").toLowerCase().split(/[\s,;/]+/).filter(x => /.+@.+\..+/.test(x));
@@ -58,7 +58,7 @@
     if (s.role === "admin") { if ("comercial" in b || isNew) { const names = db.users.filter(u => u.active).map(u => u.name); l.comercial = names.includes(b.comercial) ? b.comercial : (isNew ? (db.users.find(u => u.role === "sales" && u.active) || {}).name || "" : ""); } }
     else if (isNew) l.comercial = s.name;
   }
-  const blank = () => ({ id: rid(), empresa: "", grupo: "", pais: "", provincia: "", ciudad: "", web: "", cif: "", tipo: "", linea: "", origen: "", productos: [], marcas: [], potencial: "", valor: 0, prob: null, estado: "Nuevo", etapaMax: "Nuevo", motivo: "", motivoDetalle: "", accion: "", accionFecha: null, accionNota: "", comercial: "", notas: "", adjuntos: [], alta: now(), primerContacto: null, cierre: null, ref: null, holdedId: "", kommoId: "", clickup: "", contacts: [], acts: [] });
+  const blank = () => ({ id: rid(), empresa: "", grupo: "", pais: "", provincia: "", ciudad: "", web: "", cif: "", tipo: "", linea: "", origen: "", productos: [], marcas: [], potencial: "", valor: 0, prob: null, estado: "Nuevo", etapaMax: "Nuevo", motivo: "", motivoDetalle: "", accion: "", accionFecha: null, accionNota: "", comercial: "", notas: "", adjuntos: [], alta: now(), mod: now(), primerContacto: null, cierre: null, ref: null, holdedId: "", kommoId: "", clickup: "", contacts: [], acts: [] });
   function saveContacts(l, list) {
     if (!Array.isArray(list)) return;
     for (const c of list) {

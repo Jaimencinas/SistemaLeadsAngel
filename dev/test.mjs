@@ -80,6 +80,27 @@ await page.click('#lossT button[data-v="Precio"]'); await page.click("#lossOk");
 const lo = await page.evaluate(() => { const l = __CRM.leads.find(x => x.empresa === "Talleres García"); return { e: l.estado, m: l.motivo, c: l.cierre }; });
 ok(lo.e === "Perdido" && lo.m === "Precio" && lo.c, "arrastrar a Perdido pide motivo y cierra " + JSON.stringify(lo));
 
+// cambios de diciembre: clasificación rápida, línea exacta en filtros y lo reciente arriba en el Embudo
+await page.click('[data-v="embudo"]'); await page.waitForTimeout(200);
+await page.click('.col[data-st="Nuevo"] .kc:last-child'); await page.waitForSelector("#qcTipo");
+const nm = await page.textContent(".dr-h h2");
+await page.selectOption("#qcTipo", "Concesionario"); await page.waitForTimeout(700);
+await page.click('#qcLinea button[data-val="Litio"]'); await page.waitForTimeout(700);
+const qc = await page.evaluate(n => { const l = __CRM.leads.find(x => x.empresa === n); return [l.tipo, l.linea]; }, nm);
+ok(qc[0] === "Concesionario" && qc[1] === "Litio", "clasificación rápida guarda tipo y línea " + JSON.stringify(qc));
+await page.click("#drX"); await page.waitForTimeout(200);
+ok((await page.textContent('.col[data-st="Nuevo"] .kc:first-child .t')) === nm, "el lead recién tocado sube arriba de su columna");
+await page.click('#filters .seg button[data-val="Plomo"]'); await page.waitForTimeout(200);
+ok(await page.evaluate(() => [...document.querySelectorAll(".kc .pill.ln-Ambas, .kc .pill.ln-Litio")].length === 0), "filtro Plomo muestra solo Plomo");
+await page.click("[data-clear]"); await page.waitForTimeout(200);
+// ficha: productos de litio y plomo -> Ambas
+await page.click('.col[data-st="Nuevo"] .kc:first-child'); await page.click('.dr-tabs button[data-t="ficha"]');
+await page.click('#fProd [data-p="Plomo · Coche"]'); await page.waitForTimeout(100);
+ok(await page.getAttribute('#fLinea button.on', "data-val") === "Plomo", "solo productos de plomo -> línea Plomo");
+await page.click('#fProd [data-p="Litio · Celdas"]'); await page.waitForTimeout(100);
+ok(await page.getAttribute('#fLinea button.on', "data-val") === "Ambas", "con productos de litio y plomo la línea pasa a Ambas");
+await page.click("#fSave"); await page.waitForTimeout(800); await page.click("#drX").catch(() => {});
+
 // lista + exportaciones
 await page.click('[data-v="lista"]'); await page.waitForTimeout(300);
 await page.selectOption('[data-f="tipo"]', "Vehículos de ocasión"); await page.waitForTimeout(300);
