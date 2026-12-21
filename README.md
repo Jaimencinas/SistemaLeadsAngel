@@ -17,6 +17,7 @@ CRM sencillo para el comercial de Volta Baterías (líneas **Litio** y **Plomo**
 - **Tareas** semanales:
   - El administrador asigna, para una semana, una lista de leads que hay que llamar, visitar, etc., con instrucciones.
   - El comercial las completa documentando un comentario (obligatorio), el resultado, el estado del lead y la próxima acción. Todo queda en el historial del lead.
+  - Las tareas salen **agrupadas por tipo de acción** (Llamadas, WhatsApp, Emails, Visitas, Presupuestos por enviar), con un resumen arriba («8 llamadas · 3 visitas»), para hacerlas seguidas.
   - **PDF resumen** (de la semana, las últimas 4 semanas o todas): por cliente, cada tarea con su estado, instrucciones, comentario y la próxima acción.
   - Se navega por semanas, con progreso de la semana y aviso de las tareas atrasadas (el administrador puede pasarlas a la semana actual).
 - **Embudo (Kanban):** Nuevo → Contactado → Interesado → No interesado → Presupuesto enviado → Negociación → Ganado / Perdido.

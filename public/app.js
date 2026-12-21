@@ -1242,6 +1242,13 @@ function taskRow(t) {
     </div>
   </div>`;
 }
+// Tareas agrupadas por tipo de acción: Llamadas, Visitas, Emails…
+const TASK_GROUP = { Llamar: "Llamadas", WhatsApp: "WhatsApp", Email: "Emails", Visita: "Visitas", "Enviar presupuesto": "Presupuestos por enviar" };
+const TASK_ONE = { Llamar: "llamada", WhatsApp: "WhatsApp", Email: "email", Visita: "visita", "Enviar presupuesto": "presupuesto por enviar" };
+function groupedTasks(list) {
+  const order = [...S.L.ACTIONS, ...new Set(list.map(t => t.tipo).filter(x => !S.L.ACTIONS.includes(x)))];
+  return order.map(tipo => { const ts = list.filter(t => t.tipo === tipo); return ts.length ? `<div class="sec-h grp">${ACC_ICON[tipo] || "•"} ${esc(TASK_GROUP[tipo] || tipo)} · ${ts.length}</div>${ts.map(taskRow).join("")}` : ""; }).join("");
+}
 function renderTasks() {
   const root = $("#v-tareas");
   const thisMon = mondayOf(todayS());
@@ -1253,7 +1260,7 @@ function renderTasks() {
   const ws = all.filter(t => t.semana === S.tw);
   const doneN = ws.filter(t => t.estado !== "Pendiente").length;
   const pct = ws.length ? Math.round(doneN / ws.length * 100) : 0;
-  const pend = week.filter(t => t.estado === "Pendiente").sort((a, b) => a.tipo.localeCompare(b.tipo) || (lead(a.lead)?.empresa || "").localeCompare(lead(b.lead)?.empresa || "", "es"));
+  const pend = week.filter(t => t.estado === "Pendiente").sort((a, b) => (lead(a.lead)?.empresa || "").localeCompare(lead(b.lead)?.empresa || "", "es"));
   const hechas = week.filter(t => t.estado !== "Pendiente").sort((a, b) => String(b.hecha).localeCompare(String(a.hecha)));
   root.innerHTML = `
   <div class="cal-bar">
@@ -1270,11 +1277,11 @@ function renderTasks() {
     <div class="kpi ok"><small>Completadas</small><b>${doneN}</b><div class="s" style="display:flex;gap:8px;align-items:center"><span class="prog"><div style="width:${pct}%"></div></span> ${pct} %</div></div>
     <div class="kpi ${overdue.length ? "bad" : ""}"><small>Atrasadas</small><b>${overdue.length}</b><div class="s">pendientes de semanas anteriores</div></div>
   </div>
-  ${overdue.length ? `<div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Atrasadas</h2>${isAdmin() ? `<button class="btn sm" id="tMoveOld">Pasarlas a esta semana</button>` : `<span class="sub">Hazlas cuanto antes</span>`}</div>${overdue.map(taskRow).join("")}</div>` : ""}
+  ${overdue.length ? `<div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Atrasadas · ${overdue.length}</h2>${isAdmin() ? `<button class="btn sm" id="tMoveOld">Pasarlas a esta semana</button>` : `<span class="sub">Hazlas cuanto antes</span>`}</div>${groupedTasks(overdue)}</div>` : ""}
   <div class="card">
     <div class="card-h"><h2>Pendientes · ${pend.length}</h2><span class="sub">Al completar cada una: comentario y próxima acción</span></div>
-    ${pend.length ? pend.map(taskRow).join("") : `<div class="empty">${ws.length ? "Todo hecho esta semana. 👏" : isAdmin() ? "No hay tareas esta semana. Pulsa «＋ Asignar tareas»." : "No tienes tareas asignadas esta semana."}</div>`}
-    ${hechas.length ? `<div class="sec-h">Hechas o no realizadas · ${hechas.length}</div>${hechas.map(taskRow).join("")}` : ""}
+    ${pend.length ? `<div class="grp-sum">${S.L.ACTIONS.map(a => { const n = pend.filter(t => t.tipo === a).length; return n ? `<span class="tag">${ACC_ICON[a] || ""} ${n} ${esc(n === 1 ? (TASK_ONE[a] || a) : (TASK_GROUP[a] || a).toLowerCase())}</span>` : ""; }).join("")}</div>${groupedTasks(pend)}` : `<div class="empty">${ws.length ? "Todo hecho esta semana. 👏" : isAdmin() ? "No hay tareas esta semana. Pulsa «＋ Asignar tareas»." : "No tienes tareas asignadas esta semana."}</div>`}
+    ${hechas.length ? `<div class="card-h" style="border-top:1px solid var(--line)"><h2>Hechas o no realizadas · ${hechas.length}</h2></div>${groupedTasks(hechas)}` : ""}
   </div>`;
   root.onclick = async e => {
     const w = e.target.closest("[data-w]"); if (w) { const n = Number(w.dataset.w); S.tw = n ? addDays(S.tw, 7 * n) : thisMon; renderTasks(); return; }

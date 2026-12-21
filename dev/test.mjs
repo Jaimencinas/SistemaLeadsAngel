@@ -166,6 +166,10 @@ await page.fill("#aQ", "Flexicar"); await page.check('#aList input[type=checkbox
 await page.click('#aAcc button[data-v="Visita"]'); await page.fill("#aIns", "Presentar gama AGM");
 await page.click("#aOk"); await page.waitForTimeout(1200);
 ok(await page.evaluate(() => __CRM.tasks.filter(t => t.estado === "Pendiente" && t.tipo === "Visita").length) === 2, "asigna 2 tareas semanales");
+// una llamada más para ver la agrupación por tipo
+await page.click("#tNew"); await page.waitForSelector("#aList"); await page.fill("#aQ", "Fraikin"); await page.check('#aList input[type=checkbox]'); await page.click("#aOk"); await page.waitForTimeout(1200);
+const grp = await page.$$eval("#v-tareas .sec-h.grp", h => h.map(x => x.textContent.trim()));
+ok(grp.some(g => /Llamadas · 1/.test(g)) && grp.some(g => /Visitas · 2/.test(g)), "tareas agrupadas por tipo de acción " + JSON.stringify(grp));
 await page.screenshot({ path: out + "/8c-tareas-admin.png", fullPage: true });
 await page.click('[data-v="ajustes"]'); await page.waitForTimeout(200);
 // importar CSV
@@ -179,7 +183,7 @@ const imp = await page.evaluate(() => ({ n: __CRM.leads.some(l => l.empresa === 
 ok(imp.n && !imp.d, "importa y salta el duplicado " + JSON.stringify(imp));
 // Ángel completa una tarea
 await login("222222");
-ok(await page.textContent("#cntTar") === "2", "el comercial ve 2 tareas pendientes");
+ok(await page.textContent("#cntTar") === "3", "el comercial ve 3 tareas pendientes");
 await page.click('[data-v="tareas"]'); await page.waitForSelector("[data-done]");
 await page.click("[data-done]"); await page.waitForSelector("#cCom");
 await page.click("#cOk"); await page.waitForTimeout(200);
@@ -188,7 +192,7 @@ await page.fill("#cCom", "Visitado. Interesados en 20 AGM, piden precio.");
 await page.selectOption("#cRes", "Interesado"); await page.selectOption("#cLead", "Interesado");
 await page.selectOption("#cnAcc", "Enviar presupuesto"); await page.click('[data-dates="cn"] button[data-n="1"]');
 await page.click("#cOk"); await page.waitForTimeout(1300);
-const tk = await page.evaluate(() => { const t = __CRM.tasks.find(t => t.estado === "Hecha"); const l = t && __CRM.leads.find(x => x.id === t.lead); return t && { c: t.comentario, e: l.estado, a: l.accion, h: l.acts.some(a => a.tipo === "Visita" && /AGM/.test(a.texto)) }; });
+const tk = await page.evaluate(() => { const t = __CRM.tasks.find(t => t.estado === "Hecha"); const l = t && __CRM.leads.find(x => x.id === t.lead); return t && { c: t.comentario, e: l.estado, a: l.accion, h: l.acts.some(a => ({ Llamar: "Llamada", Visita: "Visita" })[t.tipo] === a.tipo && /AGM/.test(a.texto)) }; });
 ok(tk && tk.e === "Interesado" && tk.a === "Enviar presupuesto" && tk.h, "completar tarea documenta en el historial y fija la próxima acción " + JSON.stringify(tk));
 await page.screenshot({ path: out + "/8d-tareas-comercial.png", fullPage: true });
 let [tdl] = await Promise.all([page.waitForEvent("download"), page.click("#tPdf")]);
