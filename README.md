@@ -5,42 +5,30 @@ CRM sencillo para el comercial de Volta Baterías (líneas **Litio** y **Plomo**
 - **Hosting:** Netlify.
 - **Base de datos:** Airtable, base **«Comercial Volta · Leads»**.
 
-## Qué hace (versión 1)
+## Qué hace
 
-- **Hoy:** pantalla de inicio del comercial. Muestra, por orden de urgencia:
-  - acciones vencidas;
-  - acciones de hoy;
-  - leads sin próxima acción (en rojo);
-  - leads nuevos sin contactar;
-  - lo programado para los próximos 7 días.
-- **Embudo (Kanban):** columnas Nuevo → Contactado → Interesado → No interesado → Presupuesto enviado → Negociación → Ganado / Perdido.
-  - «No interesado» no pide motivo y sale de la cartera abierta (no necesita próxima acción).
-  - Las tarjetas se arrastran para cambiar de estado.
-  - Al soltar en «Perdido» pide el motivo.
-  - Filtros: línea, tipo de cliente, origen, provincia/ciudad y búsqueda de texto.
-- **Lista:**
-  - Los mismos filtros, ordenables por columnas.
-  - Exportación a **Excel (CSV)** y **PDF de la cartera**.
-  - El administrador puede marcar varios leads y reasignarlos.
+- **Calendario** (pantalla de inicio): vista de **mes** o de **semana**, como Google Calendar, con las próximas acciones de cada día (llamar, WhatsApp, email, visita, enviar presupuesto).
+  - Las vencidas salen en rojo. Arrastrando una acción a otro día se cambia su fecha.
+  - Botones de aviso: vencidas, acciones de hoy, leads sin próxima acción y nuevos sin contactar.
+  - Opción «Ver también lo ya hecho» para ver en cada día las actividades registradas.
+- **Tareas** semanales:
+  - El administrador asigna, para una semana, una lista de leads que hay que llamar, visitar, etc., con instrucciones.
+  - El comercial las completa documentando un comentario (obligatorio), el resultado, el estado del lead y la próxima acción. Todo queda en el historial del lead.
+  - Se navega por semanas, con progreso de la semana y aviso de las tareas atrasadas (el administrador puede pasarlas a la semana actual).
+- **Embudo (Kanban):** Nuevo → Contactado → Interesado → No interesado → Presupuesto enviado → Negociación → Ganado / Perdido.
+  - Lo último que se ha movido o tocado sale arriba de cada columna.
+  - Se arrastra para cambiar de estado; «Perdido» pide el motivo.
+- **Lista:** filtros, exportación a Excel (CSV) y PDF de la cartera; el administrador puede reasignar en bloque.
 - **Ficha del lead:**
-  - Datos, clasificación, productos de interés (cambian según la línea), marcas, valor y probabilidad.
-  - Varios contactos por empresa, notas, adjuntos y comercial asignado.
-- **Seguimiento:**
-  - Próxima acción obligatoria con fecha; si falta, sale en rojo.
-  - Historial de llamadas, WhatsApp, emails, visitas y notas.
-  - Botones de llamar, WhatsApp y email.
-  - **🎤 Dictar** y **✨ Ordenar con IA**: limpia la nota, elige el resultado y propone la próxima acción.
-- **Alta rápida** (botón «＋ Nuevo lead»):
-  - Pocos campos e Intro para guardar.
-  - Avisa de duplicados por teléfono, email, CIF o nombre.
-- **Resultados:**
-  - Embudo con la conversión por etapa.
-  - Cartera abierta por línea y por etapa.
-  - Ganados y perdidos del periodo, y motivos de pérdida.
-  - Leads por origen y tiempo medio hasta el primer contacto.
+  - Tipo de lead (línea y tipo de cliente) arriba, con guardado inmediato.
+  - Seguimiento con próxima acción obligatoria, historial, 🎤 dictado y ✨ «Ordenar con IA», y las tareas del lead.
+  - Ficha completa con contactos, productos (la línea se deduce de los productos), marcas y adjuntos.
+- **Alta rápida** con aviso de duplicados.
+- **Resultados:** embudo con conversión, cartera por línea y etapa, ganados y perdidos, motivos, orígenes y tiempo hasta el primer contacto.
 - **Ajustes** (solo administrador):
-  - Códigos de acceso y alta de comerciales.
-  - **Importar leads** desde CSV o Excel, con elección de columnas, vista previa y detección de duplicados.
+  - Usuarios y códigos.
+  - Importar leads desde CSV/Excel, con plantilla descargable.
+  - **Listas editables:** tipos de cliente, orígenes, motivos de pérdida, resultados, potencial, países, productos de litio y de plomo, y marcas. Al renombrar una opción se cambia también en los leads que la tenían.
 
 ### Permisos (se comprueban en el servidor)
 
@@ -103,6 +91,8 @@ Puede ser el mismo token del calendario si le añades acceso a esta base.
   - Campos automáticos: «Fecha alta», «Primer contacto», «Fecha cierre» y «Etapa máxima», que sirve para calcular la conversión del embudo.
 - **Contactos:** las personas de cada empresa, enlazadas a Empresas.
 - **Actividades:** el historial. Incluye los cambios de estado, que se registran solos.
+- **Tareas:** tareas semanales (lead, qué hacer, semana, comercial, estado, instrucciones y comentario al completarla).
+- **Ajustes:** listas editables desde la web (una fila por lista, un valor por línea).
 - **Usuarios:** quién puede entrar y con qué rol.
 - **Archivos:** almacén temporal de las subidas; se puede vaciar de vez en cuando.
 

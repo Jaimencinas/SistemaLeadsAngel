@@ -54,7 +54,7 @@ const post = body => call("api", { method: "POST", body });
 
 /* =================== estado =================== */
 const S = {
-  session: null, leads: [], users: [], L: null, ai: false, view: "hoy", loaded: false,
+  session: null, leads: [], users: [], L: null, ai: false, view: "calendario", loaded: false, tasks: [], cal: { mode: "mes", date: null, done: false }, tw: null, tf: { estado: "", comercial: "" },
   f: { q: "", linea: "", origen: "", tipo: "", zona: "", comercial: "", estado: "", abiertos: true },
   sort: { k: "accion", dir: 1 }, sel: new Set(), resPeriod: "mes", resLinea: "", resCom: "",
   drawer: null, // {id, tab}
@@ -88,7 +88,7 @@ async function refresh() {
   loading = (async () => {
     try {
       const d = await call("api");
-      S.session = d.session; S.leads = d.leads || []; S.users = d.users || []; S.L = d.lists; S.ai = !!d.aiEnabled; S.loaded = true;
+      S.session = d.session; S.leads = d.leads || []; S.tasks = d.tasks || []; S.users = d.users || []; S.L = d.lists; S.ai = !!d.aiEnabled; S.loaded = true;
       $("#errBanner").classList.add("hidden");
       renderAll();
     } catch (e) {
@@ -109,7 +109,7 @@ $("#loginForm").onsubmit = async e => {
   const code = $("#codeIn").value.trim();
   if (!/^\d{6}$/.test(code)) { $("#loginErr").textContent = "Escribe los 6 números de tu código."; return; }
   $("#loginBtn").disabled = true; $("#loginErr").textContent = "";
-  try { const r = await call("login", { method: "POST", body: { code } }); tok.set(r); $("#codeIn").value = ""; showApp(); S.view = r.role === "admin" ? "resultados" : "hoy"; await refresh(); }
+  try { const r = await call("login", { method: "POST", body: { code } }); tok.set(r); $("#codeIn").value = ""; showApp(); S.view = "calendario"; await refresh(); }
   catch (er) { $("#loginErr").textContent = er.message; }
   finally { $("#loginBtn").disabled = false; }
 };
@@ -124,17 +124,20 @@ function renderHeader() {
   $("#meAv").textContent = initials(s.name); $("#meName").textContent = s.name;
   $("#meRole").textContent = s.role === "admin" ? "Administrador" : "Comercial";
   $$(".admin-only").forEach(x => x.classList.toggle("hidden", !isAdmin()));
-  if (!isAdmin() && S.view === "ajustes") S.view = "hoy";
+  if (!isAdmin() && S.view === "ajustes") S.view = "calendario";
+  if (!["calendario", "tareas", "embudo", "lista", "resultados", "ajustes"].includes(S.view)) S.view = "calendario";
   $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
-  ["hoy", "embudo", "lista", "resultados", "ajustes"].forEach(v => { const el = $("#v-" + v); el.classList.toggle("hidden", v !== S.view); if (v !== S.view && el.innerHTML) { el.innerHTML = ""; el.onclick = null; } });
+  ["calendario", "tareas", "embudo", "lista", "resultados", "ajustes"].forEach(v => { const el = $("#v-" + v); el.classList.toggle("hidden", v !== S.view); if (v !== S.view && el.innerHTML) { el.innerHTML = ""; el.onclick = null; } });
   const mine = S.leads.filter(l => isOpen(l) && (!isAdmin() || !S.f.comercial || l.comercial === S.f.comercial));
   const urgent = mine.filter(l => ["late", "today", "none"].includes(dueState(l))).length;
-  $("#cntHoy").textContent = urgent; $("#cntHoy").classList.toggle("hidden", !urgent);
+  $("#cntCal").textContent = urgent; $("#cntCal").classList.toggle("hidden", !urgent);
+  const pend = myTasks().filter(t => t.estado === "Pendiente" && t.semana <= mondayOf(todayS())).length;
+  $("#cntTar").textContent = pend; $("#cntTar").classList.toggle("hidden", !pend);
 }
 function renderAll() {
   if (!S.loaded) return;
   renderHeader();
-  ({ hoy: renderHoy, embudo: renderKanban, lista: renderList, resultados: renderResults, ajustes: renderSettings })[S.view]();
+  ({ calendario: renderCalendar, tareas: renderTasks, embudo: renderKanban, lista: renderList, resultados: renderResults, ajustes: renderSettings })[S.view]();
   if (S.drawer && lead(S.drawer.id) && !dirtyDrawer()) renderDrawer();
 }
 
@@ -204,45 +207,6 @@ function leadRow(l, opts = {}) {
       </div>
     </div>
   </div>`;
-}
-function renderHoy() {
-  const root = $("#v-hoy");
-  const base = S.leads.filter(l => isOpen(l) && (!isAdmin() || !S.f.comercial || l.comercial === S.f.comercial));
-  const t = todayS();
-  const late = base.filter(l => dueState(l) === "late").sort((a, b) => a.accionFecha.localeCompare(b.accionFecha) || b.valor - a.valor);
-  const today = base.filter(l => dueState(l) === "today").sort((a, b) => b.valor - a.valor);
-  const nuevos = base.filter(l => l.estado === "Nuevo" && !l.primerContacto && !l.acts.some(a => a.tipo !== "Nota" && a.tipo !== "Cambio de estado"))
-    .sort((a, b) => String(a.alta).localeCompare(String(b.alta)) || b.valor - a.valor);
-  const nuevosSet = new Set(nuevos.map(l => l.id));
-  const sinAcc = base.filter(l => dueState(l) === "none" && !nuevosSet.has(l.id)).sort((a, b) => b.valor - a.valor);
-  const prox = base.filter(l => dueState(l) === "ok" && daysBetween(t, l.accionFecha) <= 7).sort((a, b) => a.accionFecha.localeCompare(b.accionFecha));
-  const sec = (title, list, cls, opts, emptyTxt) => `<div class="sec-h ${cls || ""}">${title} · ${list.length}</div>${list.length ? list.map(l => leadRow(l, opts)).join("") : `<div class="empty">${emptyTxt}</div>`}`;
-  const NUEVOS_MAX = 25;
-  root.innerHTML = `
-    ${isAdmin() ? `<div class="filters"><select id="hoyCom"><option value="">Todos los comerciales</option>${salesNames().map(n => `<option ${n === S.f.comercial ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>` : ""}
-    <div class="kpis">
-      <div class="kpi ${late.length ? "bad" : ""}"><small>Vencidas</small><b>${late.length}</b><div class="s">acciones con fecha pasada</div></div>
-      <div class="kpi"><small>Para hoy</small><b>${today.length}</b><div class="s">${esc(nice(t))}</div></div>
-      <div class="kpi"><small>Nuevos sin contactar</small><b>${nuevos.length}</b><div class="s">${eurK(nuevos.reduce((s, l) => s + l.valor, 0))} en potencial</div></div>
-      <div class="kpi ${sinAcc.length ? "bad" : ""}"><small>Sin próxima acción</small><b>${sinAcc.length}</b><div class="s">leads abiertos sin siguiente paso</div></div>
-    </div>
-    <div class="grid2">
-      <div class="card">
-        <div class="card-h"><h2>Lo urgente</h2><span class="sub">Ordenado por urgencia</span></div>
-        ${sec("Vencidas", late, "bad", {}, "Nada vencido. 👍")}
-        ${sec("Para hoy", today, "", {}, "No hay acciones para hoy.")}
-        ${sinAcc.length ? sec("Sin próxima acción", sinAcc, "bad", {}, "") : ""}
-      </div>
-      <div class="card">
-        <div class="card-h"><h2>Nuevos sin contactar</h2><span class="sub">Los más antiguos primero</span></div>
-        ${nuevos.length ? nuevos.slice(0, NUEVOS_MAX).map(l => leadRow(l, { alta: true })).join("") + (nuevos.length > NUEVOS_MAX ? `<div class="empty">Y ${nuevos.length - NUEVOS_MAX} más. <a href="#" data-goto-new>Verlos en la lista</a></div>` : "") : `<div class="empty">Todos los leads nuevos están contactados.</div>`}
-        <div class="sec-h">Próximos 7 días · ${prox.length}</div>
-        ${prox.length ? prox.map(l => leadRow(l)).join("") : `<div class="empty">Nada programado esta semana.</div>`}
-      </div>
-    </div>`;
-  const hc = $("#hoyCom", root); if (hc) hc.onchange = e => { S.f.comercial = e.target.value; renderAll(); };
-  const g = $("[data-goto-new]", root); if (g) g.onclick = e => { e.preventDefault(); S.f.estado = "Nuevo"; S.view = "lista"; renderAll(); };
-  bindRows(root);
 }
 function bindRows(root) {
   root.onclick = e => {
@@ -608,6 +572,7 @@ function segHtml(l) {
       <label class="f">Línea<div class="seg" id="qcLinea" style="align-self:flex-start">${S.L.LINES.map(x => `<button type="button" data-val="${x}" class="${l.linea === x ? "on" : ""}"><span class="lnd ${x}"></span>${x}</button>`).join("")}</div></label>
       <label class="f">Tipo de cliente<select id="qcTipo"><option value="">— Elegir —</option>${S.L.TYPES.map(x => `<option ${x === l.tipo ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
     </div></div>
+  ${leadTasksHtml(l)}
   ${contacts.length ? `<div class="box"><h3>Contactar</h3>${contacts.map(x => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><b style="min-width:0">${esc(x.nombre)}</b>${x.cargo ? `<span class="hint">${esc(x.cargo)}</span>` : ""}
       <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${hasPhone(x.tel) ? `<a class="btn sm" href="${telHref(x.tel)}">📞 ${esc(x.tel)}</a><a class="btn sm" target="_blank" rel="noopener" href="${waHref(x.tel)}">💬 WhatsApp</a>` : ""}${emailKeys(x.email).map(e => `<a class="btn sm" href="mailto:${esc(e)}">✉ ${esc(e)}</a>`).join("")}</span></div>`).join("")}</div>` : ""}
   <div class="box ${open && st === "none" ? "alert" : ""}">
@@ -664,6 +629,7 @@ function bindSeg(l) {
   $("#micBtn", root).onclick = () => toggleDict($("#actX", root), $("#micBtn", root), $("#micHint", root));
   $("#aiBtn", root).onclick = () => aiTidy(l, root, () => tipo);
   root.onclick = async e => {
+    const lt = e.target.closest("[data-ltask]"); if (lt) { openComplete(lt.dataset.ltask); return; }
     const d = e.target.closest("[data-delact]"); if (!d) return;
     if (!confirmBox("¿Borrar esta anotación del historial?")) return;
     try { await post({ action: "deleteActivity", id: d.dataset.delact }); l.acts = l.acts.filter(a => a.id !== d.dataset.delact); renderDrawer(); toast("Anotación borrada"); } catch (er) { toast(er.message); }
@@ -966,6 +932,7 @@ function renderSettings() {
         <div id="impArea" style="margin-top:14px"></div>
       </div></div>
   </div>`;
+  root.insertAdjacentHTML("beforeend", listsEditorHtml()); bindListsEditor(root);
   $$("[data-saveu]", root).forEach(b => b.onclick = async () => {
     const tr = b.closest("tr"), u = S.users.find(x => x.rid === tr.dataset.rid), code = $("[data-code]", tr).value.trim(), act = $("[data-act]", tr);
     if (code && !/^\d{6}$/.test(code)) { toast("El código tiene que tener 6 números."); return; }
@@ -1106,6 +1073,341 @@ function localDupes(r) {
     if (why.length) out.push(`${l.empresa} (${why.join(", ")})`);
   }
   return out.slice(0, 2);
+}
+
+/* =================== CALENDARIO (sustituye a «Hoy») =================== */
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const ACC_ICON = { Llamar: "📞", WhatsApp: "💬", Email: "✉", Visita: "🚗", "Enviar presupuesto": "📄" };
+const ACT_ICON = { Llamada: "📞", WhatsApp: "💬", Email: "✉", Visita: "🚗", Nota: "📝" };
+const mondayOf = s => { const d = parse(s); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return iso(d); };
+const localDay = s => iso(new Date(s));
+function calLeads() {
+  return S.leads.filter(l => (!isAdmin() || !S.f.comercial || l.comercial === S.f.comercial) && (!S.f.linea || l.linea === S.f.linea));
+}
+function calEvents(from, to) {
+  const ev = {}; const add = (d, e) => { if (d >= from && d <= to) (ev[d] ||= []).push(e); };
+  const t = todayS();
+  for (const l of calLeads()) {
+    if (isOpen(l) && l.accion && l.accionFecha) add(l.accionFecha, { l, kind: l.accionFecha < t ? "late" : "todo" });
+    if (S.cal.done) for (const a of l.acts) if (a.tipo !== "Cambio de estado") add(localDay(a.fecha), { l, a, kind: "done" });
+  }
+  for (const d in ev) ev[d].sort((x, y) => (x.kind === "done") - (y.kind === "done") || (y.l.valor - x.l.valor));
+  return ev;
+}
+function evHtml(e, week) {
+  const l = e.l;
+  if (e.kind === "done") return `<div class="ev done" data-open="${l.id}" title="Hecho: ${esc(e.a.tipo)} · ${esc(l.empresa)}"><span class="ico">✓ ${ACT_ICON[e.a.tipo] || ""}</span><span class="t">${esc(l.empresa)}</span>${week && e.a.resultado ? `<small>${esc(e.a.resultado)}</small>` : ""}</div>`;
+  const c = mainContact(l);
+  return `<div class="ev ${esc(l.linea)} ${e.kind === "late" ? "late" : ""}" draggable="true" data-ev="${l.id}" data-open="${l.id}" title="${esc(l.accion)} · ${esc(l.empresa)}${l.accionNota ? " — " + esc(l.accionNota) : ""}">
+    <span class="ico">${ACC_ICON[l.accion] || "•"}</span><span class="t">${week ? `<b>${esc(l.empresa)}</b>` : esc(l.empresa)}</span>
+    ${week ? `<small>${esc(l.accion)}${e.kind === "late" ? " · vencida" : ""}</small>${l.accionNota ? `<small>📝 ${esc(l.accionNota)}</small>` : ""}${c && c.tel ? `<small class="mono">${esc(c.tel)}</small>` : ""}${isAdmin() && l.comercial ? `<small>👤 ${esc(l.comercial)}</small>` : ""}` : ""}
+  </div>`;
+}
+function renderCalendar() {
+  const root = $("#v-calendario");
+  const t = todayS();
+  if (!S.cal.date) S.cal.date = t;
+  const week = S.cal.mode === "semana";
+  const cur = parse(S.cal.date);
+  let from, to, title;
+  if (week) { from = mondayOf(S.cal.date); to = addDays(from, 6); const a = parse(from), b = parse(to); title = `${a.getDate()} ${a.getMonth() === b.getMonth() ? "" : MES[a.getMonth()] + " "}– ${b.getDate()} ${MES[b.getMonth()]} ${b.getFullYear()}`; }
+  else { const first = iso(new Date(cur.getFullYear(), cur.getMonth(), 1)), last = iso(new Date(cur.getFullYear(), cur.getMonth() + 1, 0)); from = mondayOf(first); to = addDays(mondayOf(last), 6); title = `${MESES[cur.getMonth()]} ${cur.getFullYear()}`; }
+  const ev = calEvents(from, to);
+  const base = calLeads().filter(isOpen);
+  const late = base.filter(l => dueState(l) === "late"), none = base.filter(l => dueState(l) === "none");
+  const nuevos = base.filter(l => l.estado === "Nuevo" && !l.primerContacto && !l.acts.some(a => a.tipo !== "Nota" && a.tipo !== "Cambio de estado"));
+  const todayN = base.filter(l => dueState(l) === "today").length;
+  const days = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+  const MAXM = 4;
+  root.innerHTML = `
+  <div class="cal-bar">
+    <button class="btn" data-nav="0">Hoy</button>
+    <button class="btn" data-nav="-1" title="Anterior">‹</button><button class="btn" data-nav="1" title="Siguiente">›</button>
+    <h2>${esc(title)}</h2>
+    <div class="seg" id="calMode"><button data-val="mes" class="${!week ? "on" : ""}">Mes</button><button data-val="semana" class="${week ? "on" : ""}">Semana</button></div>
+    <div class="seg" id="calLine">${["", "Litio", "Plomo", "Ambas"].map(x => `<button data-val="${x}" class="${S.f.linea === x ? "on" : ""}">${x ? `<span class="lnd ${x}"></span>${x}` : "Todas"}</button>`).join("")}</div>
+    ${isAdmin() ? `<select id="calCom" class="inp" style="padding:6px 9px"><option value="">Todos los comerciales</option>${salesNames().map(n => `<option ${n === S.f.comercial ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="calDone" ${S.cal.done ? "checked" : ""}> Ver también lo ya hecho</label>
+  </div>
+  <div class="cal-alerts">
+    <button class="${late.length ? "bad" : ""}" data-alert="late">⚠ ${late.length} vencidas</button>
+    <button data-alert="today">Hoy: ${todayN} acciones</button>
+    <button class="${none.length ? "bad" : ""}" data-alert="none">${none.length} sin próxima acción</button>
+    <button data-alert="new">${nuevos.length} nuevos sin contactar</button>
+  </div>
+  <div class="cal ${week ? "cal-w" : ""}">
+    <div class="cal-h">${["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map(d => `<div>${d}</div>`).join("")}</div>
+    <div class="cal-g">${days.map((d, i) => {
+      const list = ev[d] || [], dd = parse(d), out = !week && dd.getMonth() !== cur.getMonth();
+      const shown = week ? list : list.slice(0, MAXM);
+      return `<div class="cal-d ${out ? "out" : ""} ${i % 7 > 4 ? "we" : ""} ${d === t ? "today" : ""}" data-day="${d}">
+        <div class="num"><b>${dd.getDate()}${week ? " " + MES[dd.getMonth()] : ""}</b>${list.length ? `<span class="hint">${list.filter(e => e.kind !== "done").length || ""}</span>` : ""}</div>
+        ${shown.map(e => evHtml(e, week)).join("")}
+        ${!week && list.length > MAXM ? `<div class="cal-more" data-more="${d}">+ ${list.length - MAXM} más</div>` : ""}
+      </div>`;
+    }).join("")}</div>
+  </div>
+  <p class="hint">Cada recuadro es una próxima acción: pulsa para abrir el lead y registrar lo hecho, o arrástralo a otro día para cambiar la fecha. En rojo, las vencidas.</p>`;
+  root.onclick = e => {
+    const nav = e.target.closest("[data-nav]");
+    if (nav) { const n = Number(nav.dataset.nav); if (!n) S.cal.date = todayS(); else if (week) S.cal.date = addDays(S.cal.date, 7 * n); else { const c = parse(S.cal.date); S.cal.date = iso(new Date(c.getFullYear(), c.getMonth() + n, 1)); } renderCalendar(); return; }
+    const m = e.target.closest("#calMode button"); if (m) { S.cal.mode = m.dataset.val; renderCalendar(); return; }
+    const ln = e.target.closest("#calLine button"); if (ln) { S.f.linea = ln.dataset.val; renderAll(); return; }
+    const more = e.target.closest("[data-more]"); if (more) { S.cal.mode = "semana"; S.cal.date = more.dataset.more; renderCalendar(); return; }
+    const al = e.target.closest("[data-alert]"); if (al) { showAlertList(al.dataset.alert, { late, none, nuevos, today: base.filter(l => dueState(l) === "today") }); return; }
+    const o = e.target.closest("[data-open]"); if (o) openDrawer(o.dataset.open, "seg");
+  };
+  $("#calDone", root).onchange = e => { S.cal.done = e.target.checked; renderCalendar(); };
+  const cc = $("#calCom", root); if (cc) cc.onchange = () => { S.f.comercial = cc.value; renderAll(); };
+  // arrastrar una acción a otro día = cambiar su fecha
+  let dragId = null;
+  $$(".ev[data-ev]", root).forEach(el => {
+    el.addEventListener("dragstart", e => { dragId = el.dataset.ev; el.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId); });
+    el.addEventListener("dragend", () => el.classList.remove("dragging"));
+  });
+  $$(".cal-d", root).forEach(cell => {
+    cell.addEventListener("dragover", e => { e.preventDefault(); cell.classList.add("over"); });
+    cell.addEventListener("dragleave", e => { if (!cell.contains(e.relatedTarget)) cell.classList.remove("over"); });
+    cell.addEventListener("drop", e => { e.preventDefault(); cell.classList.remove("over"); const id = e.dataTransfer.getData("text/plain") || dragId; if (id) reschedule(id, cell.dataset.day); });
+  });
+}
+async function reschedule(id, day) {
+  const l = lead(id); if (!l || l.accionFecha === day) return;
+  const prev = l.accionFecha; l.accionFecha = day; renderAll();
+  try { const r = await post({ action: "setNext", id, accion: l.accion, fecha: day, nota: l.accionNota }); upsertLead(r.lead); toast(`${l.empresa}: ${l.accion} el ${nice(day)}`); }
+  catch (e) { l.accionFecha = prev; toast(e.message); }
+  renderAll();
+}
+function showAlertList(kind, sets) {
+  const T = { late: "Acciones vencidas", today: "Acciones de hoy", none: "Leads sin próxima acción", new: "Nuevos sin contactar" };
+  const list = { late: sets.late.slice().sort((a, b) => a.accionFecha.localeCompare(b.accionFecha)), today: sets.today, none: sets.none.slice().sort((a, b) => b.valor - a.valor), new: sets.nuevos.slice().sort((a, b) => String(a.alta).localeCompare(String(b.alta))) }[kind];
+  const m = modal(`<div class="m-h"><h2>${T[kind]} · ${list.length}</h2><button class="btn ghost" data-x>✕</button></div>
+    <div id="alList" style="max-height:70vh;overflow:auto">${list.length ? list.map(l => leadRow(l, { alta: kind === "new" })).join("") : `<div class="empty">Nada por aquí. 👍</div>`}</div>`);
+  m.el.querySelector(".modal").style.width = "min(820px,100%)";
+  $("#alList", m.el).onclick = e => {
+    if (e.target.closest("[data-stop]")) return;
+    const lg = e.target.closest("[data-log]"); if (lg) { m.close(true); openDrawer(lg.dataset.log, "seg", true); return; }
+    const o = e.target.closest("[data-open]"); if (o) { m.close(true); openDrawer(o.dataset.open); }
+  };
+}
+
+/* =================== TAREAS SEMANALES =================== */
+const myTasks = () => (S.tasks || []).filter(t => !isAdmin() || !S.tf.comercial || t.comercial === S.tf.comercial);
+function weekLabel(mon) { const a = parse(mon), b = parse(addDays(mon, 6)); return `Semana del ${a.getDate()}${a.getMonth() !== b.getMonth() ? " de " + MESES[a.getMonth()] : ""} al ${b.getDate()} de ${MESES[b.getMonth()]}`; }
+function taskRow(t) {
+  const l = lead(t.lead); if (!l) return "";
+  const c = mainContact(l), tel = c && hasPhone(c.tel) ? c.tel : "";
+  const done = t.estado !== "Pendiente";
+  return `<div class="task ${esc(l.linea)} ${done ? "done" : ""}" data-task="${t.id}">
+    <div class="ic" title="${esc(t.tipo)}">${done ? (t.estado === "Hecha" ? "✅" : "⛔") : ACC_ICON[t.tipo] || "•"}</div>
+    <div>
+      <div class="nm" data-open="${l.id}">${esc(t.tipo)} · ${esc(l.empresa)} ${lnPill(l.linea)} ${stPill(l.estado)} ${isAdmin() && t.comercial ? `<span class="tag">👤 ${esc(t.comercial)}</span>` : ""}</div>
+      <div class="meta">${c ? `<span>${esc(c.nombre)}${c.cargo ? " · " + esc(c.cargo) : ""}</span>` : ""}${tel ? `<span class="mono">${esc(tel)}</span>` : ""}${l.tipo ? `<span>${esc(l.tipo)}</span>` : ""}${zona(l) ? `<span>${esc(zona(l))}</span>` : ""}${t.semana < mondayOf(todayS()) && !done ? `<span class="noact">De la ${esc(weekLabel(t.semana).toLowerCase())}</span>` : ""}</div>
+      ${t.instrucciones ? `<div class="ins">📌 ${esc(t.instrucciones)}</div>` : ""}
+      ${done ? `<div class="com"><b>${t.estado === "Hecha" ? "Hecha" : "No realizada"}${t.hecha ? " el " + esc(nice(localDay(t.hecha))) : ""}:</b> ${esc(t.comentario)}</div>${isOpen(l) ? `<div class="meta">Siguiente: ${dueHtml(l)}</div>` : ""}` : ""}
+    </div>
+    <div class="rt">
+      ${!done && tel ? `<a class="btn sm" href="${telHref(tel)}" data-stop>📞</a><a class="btn sm" href="${waHref(tel)}" target="_blank" rel="noopener" data-stop>💬</a>` : ""}
+      ${!done && c && c.email ? `<a class="btn sm" href="mailto:${esc(emailKeys(c.email)[0] || "")}" data-stop>✉</a>` : ""}
+      ${!done ? `<button class="btn primary sm" data-done="${t.id}">Completar</button>` : `<button class="btn ghost sm" data-reopen="${t.id}">Reabrir</button>`}
+      ${isAdmin() ? `<button class="btn ghost sm" data-deltask="${t.id}" title="Borrar tarea">🗑</button>` : ""}
+    </div>
+  </div>`;
+}
+function renderTasks() {
+  const root = $("#v-tareas");
+  const thisMon = mondayOf(todayS());
+  if (!S.tw) S.tw = thisMon;
+  const all = myTasks();
+  let week = all.filter(t => t.semana === S.tw);
+  const overdue = S.tw === thisMon ? all.filter(t => t.estado === "Pendiente" && t.semana && t.semana < thisMon) : [];
+  if (S.tf.estado) week = week.filter(t => S.tf.estado === "Pendiente" ? t.estado === "Pendiente" : t.estado !== "Pendiente");
+  const ws = all.filter(t => t.semana === S.tw);
+  const doneN = ws.filter(t => t.estado !== "Pendiente").length;
+  const pct = ws.length ? Math.round(doneN / ws.length * 100) : 0;
+  const pend = week.filter(t => t.estado === "Pendiente").sort((a, b) => a.tipo.localeCompare(b.tipo) || (lead(a.lead)?.empresa || "").localeCompare(lead(b.lead)?.empresa || "", "es"));
+  const hechas = week.filter(t => t.estado !== "Pendiente").sort((a, b) => String(b.hecha).localeCompare(String(a.hecha)));
+  root.innerHTML = `
+  <div class="cal-bar">
+    <button class="btn" data-w="0">Esta semana</button>
+    <button class="btn" data-w="-1">‹</button><button class="btn" data-w="1">›</button>
+    <h2 style="text-transform:none">${esc(weekLabel(S.tw))}</h2>
+    ${isAdmin() ? `<select id="tCom" class="inp" style="padding:6px 9px"><option value="">Todos los comerciales</option>${salesNames().map(n => `<option ${n === S.tf.comercial ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
+    <div class="seg" id="tEst">${[["", "Todas"], ["Pendiente", "Pendientes"], ["Hecha", "Hechas"]].map(([v, t]) => `<button data-val="${v}" class="${S.tf.estado === v ? "on" : ""}">${t}</button>`).join("")}</div>
+    ${isAdmin() ? `<button class="btn primary" id="tNew" style="margin-left:auto">＋ Asignar tareas</button>` : ""}
+  </div>
+  <div class="kpis">
+    <div class="kpi"><small>Tareas de la semana</small><b>${ws.length}</b><div class="s">${ws.filter(t => t.estado === "Pendiente").length} pendientes</div></div>
+    <div class="kpi ok"><small>Completadas</small><b>${doneN}</b><div class="s" style="display:flex;gap:8px;align-items:center"><span class="prog"><div style="width:${pct}%"></div></span> ${pct} %</div></div>
+    <div class="kpi ${overdue.length ? "bad" : ""}"><small>Atrasadas</small><b>${overdue.length}</b><div class="s">pendientes de semanas anteriores</div></div>
+  </div>
+  ${overdue.length ? `<div class="card" style="margin-bottom:18px"><div class="card-h"><h2>Atrasadas</h2>${isAdmin() ? `<button class="btn sm" id="tMoveOld">Pasarlas a esta semana</button>` : `<span class="sub">Hazlas cuanto antes</span>`}</div>${overdue.map(taskRow).join("")}</div>` : ""}
+  <div class="card">
+    <div class="card-h"><h2>Pendientes · ${pend.length}</h2><span class="sub">Al completar cada una: comentario y próxima acción</span></div>
+    ${pend.length ? pend.map(taskRow).join("") : `<div class="empty">${ws.length ? "Todo hecho esta semana. 👏" : isAdmin() ? "No hay tareas esta semana. Pulsa «＋ Asignar tareas»." : "No tienes tareas asignadas esta semana."}</div>`}
+    ${hechas.length ? `<div class="sec-h">Hechas o no realizadas · ${hechas.length}</div>${hechas.map(taskRow).join("")}` : ""}
+  </div>`;
+  root.onclick = async e => {
+    const w = e.target.closest("[data-w]"); if (w) { const n = Number(w.dataset.w); S.tw = n ? addDays(S.tw, 7 * n) : thisMon; renderTasks(); return; }
+    const es = e.target.closest("#tEst button"); if (es) { S.tf.estado = es.dataset.val; renderTasks(); return; }
+    if (e.target.closest("#tNew")) { openAssign(); return; }
+    if (e.target.closest("#tMoveOld")) {
+      if (!confirmBox(`¿Pasar las ${overdue.length} tareas atrasadas a esta semana?`)) return;
+      try { await post({ action: "moveTasks", ids: overdue.map(t => t.id), semana: thisMon }); toast("Tareas movidas a esta semana"); await refresh(); } catch (er) { toast(er.message); }
+      return;
+    }
+    if (e.target.closest("[data-stop]")) return;
+    const d = e.target.closest("[data-done]"); if (d) { openComplete(d.dataset.done); return; }
+    const ro = e.target.closest("[data-reopen]"); if (ro) { try { const r = await post({ action: "reopenTask", id: ro.dataset.reopen }); Object.assign(S.tasks.find(t => t.id === r.task.id), r.task); renderAll(); } catch (er) { toast(er.message); } return; }
+    const dl = e.target.closest("[data-deltask]"); if (dl) { if (!confirmBox("¿Borrar esta tarea?")) return; try { await post({ action: "deleteTasks", ids: [dl.dataset.deltask] }); S.tasks = S.tasks.filter(t => t.id !== dl.dataset.deltask); renderAll(); toast("Tarea borrada"); } catch (er) { toast(er.message); } return; }
+    const o = e.target.closest("[data-open]"); if (o) openDrawer(o.dataset.open);
+  };
+  const tc = $("#tCom", root); if (tc) tc.onchange = () => { S.tf.comercial = tc.value; renderAll(); };
+}
+// Completar una tarea: comentario obligatorio + próxima acción (si el lead sigue abierto)
+function openComplete(taskId) {
+  const t = S.tasks.find(x => x.id === taskId), l = t && lead(t.lead); if (!l) return;
+  const m = modal(`<div class="m-h"><h2>${ACC_ICON[t.tipo] || ""} ${esc(t.tipo)} · ${esc(l.empresa)}</h2><button class="btn ghost" data-x>✕</button></div>
+  <div class="m-b">
+    ${t.instrucciones ? `<div class="ins" style="background:#fafaf9;border:1px solid var(--line2);border-radius:5px;padding:8px 10px">📌 ${esc(t.instrucciones)}</div>` : ""}
+    <div class="types" id="cEst"><button type="button" data-v="Hecha" class="on">✅ Hecha</button><button type="button" data-v="No realizada">⛔ No se pudo hacer</button></div>
+    <div class="fgrid">
+      <label class="f">Con<select id="cCon"><option value="">—</option>${l.contacts.map((x, i) => `<option ${i === 0 ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>
+      <label class="f" id="cResW">Resultado<select id="cRes"><option value="">—</option>${S.L.RESULTS.map(r => `<option>${esc(r)}</option>`).join("")}</select></label>
+      <label class="f">Estado del lead<select id="cLead">${S.L.STAGES.map(s => `<option ${s === l.estado ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
+      <label class="f hidden" id="cMotW">Motivo de pérdida<select id="cMot"><option value="">—</option>${S.L.LOSS.map(x => `<option>${esc(x)}</option>`).join("")}</select></label>
+      <label class="f wide">Comentario <span class="req">*</span><textarea id="cCom" placeholder="Qué se habló, qué necesita, por qué no se pudo…"></textarea></label>
+    </div>
+    <div class="row-btns" style="justify-content:flex-start;margin-top:0"><button type="button" class="btn sm mic ${dict ? "" : "hidden"}" id="cMic">🎤 Dictar</button><span class="hint" id="cHint"></span></div>
+    <div id="cNextW"><div class="hint" style="margin-bottom:6px"><b>Próxima acción</b> <span class="req">*</span> ${l.accion ? `(ahora: ${esc(l.accion)} ${esc(short(l.accionFecha))})` : ""}</div>${nextFields("cn", null)}</div>
+  </div>
+  <div class="m-f"><span class="hint" id="cErr" style="margin-right:auto;color:var(--bad)"></span><button class="btn" data-x>Cancelar</button><button class="btn primary" id="cOk">Guardar</button></div>`, () => stopDict());
+  const el = m.el; let estado = "Hecha";
+  bindDates(el, "cn");
+  const sync = () => { const st = $("#cLead", el).value; $("#cMotW", el).classList.toggle("hidden", st !== "Perdido"); $("#cNextW", el).classList.toggle("hidden", !S.L.OPEN.includes(st)); $("#cResW", el).classList.toggle("hidden", estado !== "Hecha"); };
+  $("#cEst", el).onclick = e => { const b = e.target.closest("button"); if (!b) return; estado = b.dataset.v; $$("#cEst button", el).forEach(x => x.classList.toggle("on", x === b)); sync(); };
+  $("#cLead", el).onchange = sync; sync();
+  $("#cMic", el).onclick = () => toggleDict($("#cCom", el), $("#cMic", el), $("#cHint", el));
+  setTimeout(() => $("#cCom", el).focus(), 30);
+  $("#cOk", el).onclick = async () => {
+    const comentario = $("#cCom", el).value.trim(), est = $("#cLead", el).value;
+    const err = msg => { $("#cErr", el).textContent = msg; };
+    if (!comentario) return err("Escribe un comentario.");
+    let next = null;
+    if (S.L.OPEN.includes(est)) {
+      const acc = $("#cnAcc", el).value, f = $("#cnFec", el).value;
+      if (acc && !f) return err("Pon la fecha de la próxima acción.");
+      if (acc) next = { accion: acc, fecha: f, nota: $("#cnNot", el).value };
+      else if (!l.accion || dueState(l) === "late") return err("Pon la próxima acción y su fecha.");
+    }
+    if (est === "Perdido" && !$("#cMot", el).value) return err("Elige el motivo de pérdida.");
+    await stopDict();
+    const btn = $("#cOk", el); btn.disabled = true;
+    try {
+      const r = await post({ action: "completeTask", id: t.id, estado, resultado: $("#cRes", el).value, comentario, contacto: $("#cCon", el).value, next, estadoLead: est !== l.estado ? est : undefined, motivo: $("#cMot", el).value });
+      Object.assign(t, r.task); upsertLead(r.lead); m.close(true); toast(estado === "Hecha" ? "Tarea completada" : "Tarea marcada como no realizada"); renderAll(); refresh();
+    } catch (e) { err(e.message); btn.disabled = false; }
+  };
+}
+// Asignar tareas (administrador): varios leads de golpe para una semana
+function openAssign() {
+  const thisMon = mondayOf(todayS());
+  const st = { sel: new Set(), q: "", linea: "", estado: "", tipo: "", semana: S.tw || thisMon, accion: "Llamar" };
+  const m = modal(`<div class="m-h"><h2>Asignar tareas</h2><button class="btn ghost" data-x>✕</button></div>
+  <div class="m-b">
+    <div class="fgrid">
+      <label class="f">Comercial${sel("aCom", salesNames(), S.tf.comercial || salesNames()[0] || "", "El de cada lead")}</label>
+      <label class="f">Semana<input type="date" id="aSem" value="${st.semana}"><div class="chips"><button type="button" data-sw="0">Esta semana</button><button type="button" data-sw="7">La próxima</button><button type="button" data-sw="14">Dentro de 2</button></div></label>
+    </div>
+    <div><div class="hint" style="margin-bottom:6px">Qué hay que hacer</div><div class="types" id="aAcc">${S.L.ACTIONS.map(a => `<button type="button" data-v="${esc(a)}" class="${a === st.accion ? "on" : ""}">${ACC_ICON[a] || ""} ${esc(a)}</button>`).join("")}</div></div>
+    <label class="f">Instrucciones (opcional)<textarea id="aIns" style="min-height:56px" placeholder="Ej.: presentar la gama AGM y preguntar por su proveedor actual"></textarea></label>
+    <div class="filters" style="margin-bottom:0">
+      <input type="search" id="aQ" placeholder="Buscar lead…" style="min-width:200px">
+      <div class="seg" id="aLin">${["", "Litio", "Plomo", "Ambas"].map(x => `<button type="button" data-val="${x}" class="${x === "" ? "on" : ""}">${x ? `<span class="lnd ${x}"></span>${x}` : "Todas"}</button>`).join("")}</div>
+      <select id="aEst"><option value="">Estado</option>${S.L.STAGES.map(x => `<option>${esc(x)}</option>`).join("")}</select>
+      <select id="aTipo"><option value="">Tipo de cliente</option>${S.L.TYPES.map(x => `<option>${esc(x)}</option>`).join("")}</select>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><button type="button" class="btn ghost sm" id="aAll">☑ Marcar todos los visibles</button><span class="hint" id="aCnt"></span></div>
+    <div class="pick" id="aList"></div>
+  </div>
+  <div class="m-f"><span class="hint" id="aErr" style="margin-right:auto;color:var(--bad)"></span><button class="btn" data-x>Cancelar</button><button class="btn primary" id="aOk">Crear tareas</button></div>`);
+  const el = m.el; el.querySelector(".modal").style.width = "min(760px,100%)";
+  const visible = () => {
+    const words = norm(st.q).split(/\s+/).filter(Boolean);
+    return S.leads.filter(l => (!st.linea || l.linea === st.linea) && (!st.estado || l.estado === st.estado) && (!st.tipo || l.tipo === st.tipo) && (!words.length || words.every(w => norm([l.empresa, l.ciudad, l.tipo, ...l.contacts.map(c => c.nombre)].join(" ")).includes(w))))
+      .sort((a, b) => isOpen(b) - isOpen(a) || a.empresa.localeCompare(b.empresa, "es"));
+  };
+  const semana = () => mondayOf($("#aSem", el).value || thisMon);
+  const draw = () => {
+    const vis = visible(), wk = semana();
+    const has = new Set(S.tasks.filter(t => t.semana === wk && t.estado === "Pendiente").map(t => t.lead));
+    $("#aList", el).innerHTML = vis.slice(0, 400).map(l => `<label class="${has.has(l.id) ? "has" : ""}"><input type="checkbox" data-l="${l.id}" ${st.sel.has(l.id) ? "checked" : ""}> <b>${esc(l.empresa)}</b> ${lnPill(l.linea)} ${stPill(l.estado)} <span class="hint">${esc([l.tipo, zona(l), l.comercial].filter(Boolean).join(" · "))}${has.has(l.id) ? " · ya tiene tarea esa semana" : ""}</span></label>`).join("") || `<div class="empty">Ningún lead con estos filtros.</div>`;
+    $("#aCnt", el).textContent = `${st.sel.size} marcados · ${vis.length} en la lista`;
+  };
+  draw();
+  $("#aList", el).onchange = e => { const c = e.target.closest("[data-l]"); if (!c) return; c.checked ? st.sel.add(c.dataset.l) : st.sel.delete(c.dataset.l); $("#aCnt", el).textContent = `${st.sel.size} marcados · ${visible().length} en la lista`; };
+  $("#aAll", el).onclick = () => { visible().slice(0, 400).forEach(l => st.sel.add(l.id)); draw(); };
+  $("#aQ", el).oninput = e => { st.q = e.target.value; draw(); };
+  $("#aLin", el).onclick = e => { const b = e.target.closest("button"); if (!b) return; st.linea = b.dataset.val; $$("#aLin button", el).forEach(x => x.classList.toggle("on", x === b)); draw(); };
+  $("#aEst", el).onchange = e => { st.estado = e.target.value; draw(); };
+  $("#aTipo", el).onchange = e => { st.tipo = e.target.value; draw(); };
+  $("#aSem", el).onchange = draw;
+  el.querySelector("[data-sw]").parentElement.onclick = e => { const b = e.target.closest("[data-sw]"); if (!b) return; $("#aSem", el).value = addDays(thisMon, Number(b.dataset.sw)); draw(); };
+  $("#aAcc", el).onclick = e => { const b = e.target.closest("button"); if (!b) return; st.accion = b.dataset.v; $$("#aAcc button", el).forEach(x => x.classList.toggle("on", x === b)); };
+  $("#aOk", el).onclick = async () => {
+    if (!st.sel.size) { $("#aErr", el).textContent = "Marca al menos un lead."; return; }
+    const btn = $("#aOk", el); btn.disabled = true;
+    try {
+      const wk = semana();
+      const r = await post({ action: "createTasks", leadIds: [...st.sel], tipo: st.accion, semana: wk, comercial: $("#aCom", el).value, instrucciones: $("#aIns", el).value });
+      m.close(true); S.tw = wk; toast(`${r.created} tareas creadas para la ${weekLabel(wk).toLowerCase()}`); await refresh();
+    } catch (e) { $("#aErr", el).textContent = e.message; btn.disabled = false; }
+  };
+}
+// Tareas de un lead, dentro de su ficha
+function leadTasksHtml(l) {
+  const ts = (S.tasks || []).filter(t => t.lead === l.id).sort((a, b) => (a.estado !== "Pendiente") - (b.estado !== "Pendiente") || String(b.semana).localeCompare(String(a.semana)));
+  if (!ts.length) return "";
+  return `<div class="box"><h3>Tareas semanales <span class="hint">${ts.filter(t => t.estado === "Pendiente").length} pendientes</span></h3>
+    ${ts.slice(0, 6).map(t => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--line2)">
+      <span>${t.estado === "Pendiente" ? ACC_ICON[t.tipo] || "•" : t.estado === "Hecha" ? "✅" : "⛔"}</span><b>${esc(t.tipo)}</b><span class="hint">${esc(weekLabel(t.semana))}</span>
+      ${t.estado === "Pendiente" ? `<button class="btn primary sm" data-ltask="${t.id}" style="margin-left:auto">Completar</button>` : `<span class="hint" style="margin-left:auto">${esc(t.estado)}</span>`}</div>`).join("")}</div>`;
+}
+
+/* =================== AJUSTES: listas editables =================== */
+function listsEditorHtml() {
+  const E = S.L.EDITABLE || {};
+  const keys = Object.keys(E);
+  if (!keys.length) return "";
+  const key = S.lkey && E[S.lkey] ? S.lkey : keys[0]; S.lkey = key;
+  const vals = key.startsWith("PRODUCTS_") ? S.L.PRODUCTS[key.slice(9)] : S.L[key];
+  const pre = E[key].prefix || "";
+  return `<div class="card" style="margin-top:22px"><div class="card-h"><h2>Listas del sistema</h2><span class="sub">Lo que aparece en los desplegables</span></div>
+    <div style="padding:16px 20px" class="lst-ed">
+      <label class="f" style="max-width:320px;margin-bottom:12px">Lista<select id="lsKey">${keys.map(k => `<option value="${k}" ${k === key ? "selected" : ""}>${esc(E[k].label)}</option>`).join("")}</select></label>
+      <div id="lsRows">${vals.map(v => { const s = pre && v.startsWith(pre) ? v.slice(pre.length) : v; return `<div class="row"><input class="inp" data-old="${esc(s)}" value="${esc(s)}"><button type="button" class="btn ghost sm" data-up title="Subir">↑</button><button type="button" class="btn ghost sm" data-del title="Quitar">✕</button></div>`; }).join("")}</div>
+      <div class="row-btns" style="justify-content:space-between"><button type="button" class="btn sm" id="lsAdd">＋ Añadir opción</button><button type="button" class="btn primary sm" id="lsSave">Guardar lista</button></div>
+      <p class="hint">Si <b>cambias el nombre</b> de una opción, también se cambia en todos los leads que la tenían. Si la <b>quitas</b>, los leads que ya la tenían la conservan, pero ya no se podrá elegir. Los estados del embudo, las acciones (llamar, visita…) y las líneas Litio/Plomo/Ambas son fijos.</p>
+    </div></div>`;
+}
+function bindListsEditor(root) {
+  const k = $("#lsKey", root); if (!k) return;
+  k.onchange = () => { S.lkey = k.value; renderSettings(); };
+  $("#lsRows", root).onclick = e => {
+    const row = e.target.closest(".row"); if (!row) return;
+    if (e.target.closest("[data-del]")) row.remove();
+    if (e.target.closest("[data-up]") && row.previousElementSibling) row.parentElement.insertBefore(row, row.previousElementSibling);
+  };
+  $("#lsAdd", root).onclick = () => { $("#lsRows", root).insertAdjacentHTML("beforeend", `<div class="row"><input class="inp" data-old="" placeholder="Nueva opción"><button type="button" class="btn ghost sm" data-up>↑</button><button type="button" class="btn ghost sm" data-del>✕</button></div>`); $$("#lsRows input", root).at(-1).focus(); };
+  $("#lsSave", root).onclick = async () => {
+    const items = $$("#lsRows input", root).map(i => ({ old: i.dataset.old, value: i.value.trim() })).filter(i => i.value);
+    if (!items.length) { toast("La lista no puede quedar vacía."); return; }
+    const renamed = items.filter(i => i.old && i.old !== i.value);
+    if (renamed.length && !confirmBox(`Vas a renombrar:\n${renamed.map(i => `· ${i.old} → ${i.value}`).join("\n")}\n\nSe cambiará también en los leads que lo tengan. ¿Seguir?`)) return;
+    const b = $("#lsSave", root); b.disabled = true;
+    try { const r = await post({ action: "saveSettings", key: S.lkey, items }); toast(`Lista guardada${r.changed ? ` · ${r.changed} registros actualizados` : ""}`); await refresh(); }
+    catch (e) { toast(e.message); b.disabled = false; }
+  };
 }
 
 /* =================== arranque =================== */

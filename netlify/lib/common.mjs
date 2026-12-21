@@ -13,7 +13,7 @@ export const ENV = {
   contentUrl: (process.env.AIRTABLE_CONTENT_URL || "https://content.airtable.com").replace(/\/$/, ""),
 };
 
-export const T = { leads: "Empresas", contacts: "Contactos", acts: "Actividades", users: "Usuarios", files: "Archivos" };
+export const T = { leads: "Empresas", contacts: "Contactos", acts: "Actividades", users: "Usuarios", files: "Archivos", tasks: "Tareas", settings: "Ajustes" };
 
 /* ---------- listas (deben coincidir con las opciones de Airtable; typecast añade las nuevas) ---------- */
 export const STAGES = ["Nuevo", "Contactado", "Interesado", "No interesado", "Presupuesto enviado", "Negociación", "Ganado", "Perdido"];
@@ -37,6 +37,39 @@ export const PRODUCTS = {
 };
 export const BRANDS = ["Tudor", "Exide", "Yuasa", "Varta"];
 export const LISTS = { STAGES, OPEN, LOSS, ACTIONS, ACT_TYPES, RESULTS, LINES, COUNTRIES, TYPES, ORIGINS, POTENTIAL, PRODUCTS, BRANDS };
+export const TASK_STATES = ["Pendiente", "Hecha", "No realizada"];
+
+/* ---------- listas editables desde Ajustes ----------
+   Se guardan en la tabla «Ajustes» (Clave + Valores, uno por línea). Si una lista no está, se usa la de arriba.
+   Los estados del embudo, las acciones y las líneas NO se editan: el sistema depende de ellos. */
+export const EDITABLE = {
+  TYPES: { label: "Tipos de cliente", field: "Tipo de cliente" },
+  ORIGINS: { label: "Orígenes", field: "Origen" },
+  LOSS: { label: "Motivos de pérdida", field: "Motivo pérdida" },
+  RESULTS: { label: "Resultados de actividad", field: "Resultado", table: "Actividades" },
+  POTENTIAL: { label: "Potencial", field: "Potencial" },
+  COUNTRIES: { label: "Países", field: "País" },
+  PRODUCTS_Litio: { label: "Productos de litio", field: "Productos", multi: true, prefix: "Litio · " },
+  PRODUCTS_Plomo: { label: "Productos de plomo", field: "Productos", multi: true, prefix: "Plomo · " },
+  BRANDS: { label: "Marcas", field: "Marcas", multi: true },
+};
+export function defaultList(key) { return key.startsWith("PRODUCTS_") ? PRODUCTS[key.slice(9)] : LISTS[key]; }
+export async function getLists() {
+  const out = JSON.parse(JSON.stringify(LISTS));
+  let rows = [];
+  try { rows = await listAll(T.settings); } catch (e) { if (e.status !== 502) throw e; } // si la tabla no existe, listas por defecto
+  for (const r of rows) {
+    const key = String(r.fields?.Clave || "").trim(), def = EDITABLE[key];
+    if (!def) continue;
+    let vals = String(r.fields?.Valores || "").split(/\r?\n/).map(v => v.trim()).filter(Boolean);
+    if (def.prefix) vals = vals.map(v => v.startsWith(def.prefix) ? v : def.prefix + v);
+    vals = [...new Set(vals)];
+    if (!vals.length) continue;
+    if (key.startsWith("PRODUCTS_")) out.PRODUCTS[key.slice(9)] = vals; else out[key] = vals;
+  }
+  out.EDITABLE = Object.fromEntries(Object.entries(EDITABLE).map(([k, v]) => [k, { label: v.label, prefix: v.prefix || "" }]));
+  return out;
+}
 
 /* ---------- respuestas y errores ---------- */
 export function json(body, status = 200) {

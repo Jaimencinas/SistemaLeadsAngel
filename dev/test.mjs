@@ -25,8 +25,16 @@ async function login(code) {
 await login("222222");
 ok(await page.textContent("#meName") === "Ángel", "entra Ángel con su código");
 ok(await page.isHidden('[data-v="ajustes"]'), "el comercial no ve Ajustes");
-ok((await page.$$(".lrow")).length > 0, "vista Hoy con filas");
-await page.screenshot({ path: out + "/1-hoy.png", fullPage: true });
+ok((await page.$$(".cal .ev")).length > 0, "calendario con acciones por día");
+await page.screenshot({ path: out + "/1-calendario.png", fullPage: true });
+// arrastrar una acción a otro día cambia su fecha
+const mv = await page.evaluate(() => { const e = document.querySelector(".cal .ev[data-ev]"); const id = e.dataset.ev; const cells = [...document.querySelectorAll(".cal-d")]; const target = cells.find(c => c.dataset.day !== __CRM.leads.find(l => l.id === id).accionFecha && !c.classList.contains("out")); const dt = new DataTransfer();
+  e.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt })); target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt })); return [id, target.dataset.day]; });
+await page.waitForTimeout(700);
+ok(await page.evaluate(([id, d]) => __CRM.leads.find(l => l.id === id).accionFecha === d, mv), "arrastrar en el calendario reprograma la acción");
+await page.click('#calMode button[data-val="semana"]'); await page.waitForTimeout(200);
+await page.screenshot({ path: out + "/1b-semana.png" });
+await page.click('[data-alert="late"]'); await page.waitForSelector("#alList"); await page.click(".modal [data-x]");
 
 // alta rápida con duplicado
 await page.click("#newBtn");
@@ -126,6 +134,23 @@ ok(await page.isVisible('[data-v="ajustes"]'), "el administrador ve Ajustes");
 await page.click('[data-v="ajustes"]');
 await page.fill("#nuName", "Marta"); await page.fill("#nuCode", "333333"); await page.click("#nuSave"); await page.waitForTimeout(800);
 ok(await page.evaluate(() => __CRM.users.some(u => u.name === "Marta")), "añade un comercial nuevo");
+// listas editables: renombrar «Taller» y añadir una opción
+await page.selectOption("#lsKey", "TYPES"); await page.waitForTimeout(200);
+await page.fill('#lsRows input[data-old="Taller"]', "Taller mecánico");
+await page.click("#lsAdd"); await page.fill("#lsRows .row:last-child input", "Gasolinera");
+await page.click("#lsSave"); await page.waitForTimeout(1200);
+const ls = await page.evaluate(() => ({ t: __CRM.L.TYPES.includes("Taller mecánico") && __CRM.L.TYPES.includes("Gasolinera") && !__CRM.L.TYPES.includes("Taller"), l: __CRM.leads.filter(l => l.tipo === "Taller").length, n: __CRM.leads.filter(l => l.tipo === "Taller mecánico").length }));
+ok(ls.t && ls.l === 0 && ls.n >= 1, "editar lista de tipos de cliente y renombrar en los leads " + JSON.stringify(ls));
+await page.screenshot({ path: out + "/8b-listas.png", fullPage: true });
+// asignar tareas de la semana
+await page.click('[data-v="tareas"]'); await page.click("#tNew"); await page.waitForSelector("#aList");
+await page.fill("#aQ", "Kiloutou"); await page.check('#aList input[type=checkbox]');
+await page.fill("#aQ", "Flexicar"); await page.check('#aList input[type=checkbox]');
+await page.click('#aAcc button[data-v="Visita"]'); await page.fill("#aIns", "Presentar gama AGM");
+await page.click("#aOk"); await page.waitForTimeout(1200);
+ok(await page.evaluate(() => __CRM.tasks.filter(t => t.estado === "Pendiente" && t.tipo === "Visita").length) === 2, "asigna 2 tareas semanales");
+await page.screenshot({ path: out + "/8c-tareas-admin.png", fullPage: true });
+await page.click('[data-v="ajustes"]'); await page.waitForTimeout(200);
 // importar CSV
 const csvIn = "Empresa;Contacto;Teléfono;Email;Sector;Valor\nTalleres Norte;Juan;611222333;juan@norte.es;Taller;2500\nFlexicar Bis;Ana;+34 911 08 08 08;;Concesionario;9000\n";
 fs.writeFileSync("/tmp/imp.csv", csvIn);
@@ -133,8 +158,23 @@ await page.setInputFiles("#impFile", "/tmp/imp.csv"); await page.waitForSelector
 await page.screenshot({ path: out + "/8-importar.png", fullPage: true });
 ok(/1 posibles duplicados/.test(await page.textContent("#impMsg")), "vista previa detecta el duplicado");
 await page.click("#impGo"); await page.waitForTimeout(1500);
-const imp = await page.evaluate(() => ({ n: __CRM.leads.some(l => l.empresa === "Talleres Norte" && l.tipo === "Taller" && l.valor === 2500 && l.contacts[0]?.tel === "611222333"), d: __CRM.leads.some(l => l.empresa === "Flexicar Bis") }));
+const imp = await page.evaluate(() => ({ n: __CRM.leads.some(l => l.empresa === "Talleres Norte" && l.tipo === "Taller mecánico" && l.valor === 2500 && l.contacts[0]?.tel === "611222333"), d: __CRM.leads.some(l => l.empresa === "Flexicar Bis") }));
 ok(imp.n && !imp.d, "importa y salta el duplicado " + JSON.stringify(imp));
+// Ángel completa una tarea
+await login("222222");
+ok(await page.textContent("#cntTar") === "2", "el comercial ve 2 tareas pendientes");
+await page.click('[data-v="tareas"]'); await page.waitForSelector("[data-done]");
+await page.click("[data-done]"); await page.waitForSelector("#cCom");
+await page.click("#cOk"); await page.waitForTimeout(200);
+ok(/comentario/i.test(await page.textContent("#cErr")), "completar exige comentario");
+await page.fill("#cCom", "Visitado. Interesados en 20 AGM, piden precio.");
+await page.selectOption("#cRes", "Interesado"); await page.selectOption("#cLead", "Interesado");
+await page.selectOption("#cnAcc", "Enviar presupuesto"); await page.click('[data-dates="cn"] button[data-n="1"]');
+await page.click("#cOk"); await page.waitForTimeout(1300);
+const tk = await page.evaluate(() => { const t = __CRM.tasks.find(t => t.estado === "Hecha"); const l = t && __CRM.leads.find(x => x.id === t.lead); return t && { c: t.comentario, e: l.estado, a: l.accion, h: l.acts.some(a => a.tipo === "Visita" && /AGM/.test(a.texto)) }; });
+ok(tk && tk.e === "Interesado" && tk.a === "Enviar presupuesto" && tk.h, "completar tarea documenta en el historial y fija la próxima acción " + JSON.stringify(tk));
+await page.screenshot({ path: out + "/8d-tareas-comercial.png", fullPage: true });
+
 // comercial nuevo solo ve lo suyo
 await login("333333");
 ok(await page.evaluate(() => __CRM.leads.length) === 0, "Marta no ve los leads de Ángel");

@@ -20,7 +20,7 @@ Object.assign(process.env, {
 /* ---------------- Airtable simulado ---------------- */
 const rid = () => "rec" + crypto.randomBytes(10).toString("base64").replace(/[^A-Za-z0-9]/g, "").padEnd(14, "x").slice(0, 14);
 const hash = c => crypto.createHash("sha256").update("comercial-volta:" + c).digest("hex");
-const DB = { Empresas: [], Contactos: [], Actividades: [], Usuarios: [], Archivos: [] };
+const DB = { Empresas: [], Contactos: [], Actividades: [], Usuarios: [], Archivos: [], Tareas: [], Ajustes: [] };
 const rec = (table, fields) => { const r = { id: rid(), createdTime: new Date().toISOString(), fields: clean(fields) }; if (table === "Empresas") r.fields["Última modificación"] = r.createdTime; DB[table].push(r); return r; };
 function clean(f) { const o = {}; for (const [k, v] of Object.entries(f || {})) if (v !== null && v !== "" && !(Array.isArray(v) && !v.length) && v !== false) o[k] = v; return o; }
 
