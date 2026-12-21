@@ -10,6 +10,7 @@ CRM sencillo para el comercial de Volta Baterías (líneas **Litio** y **Plomo**
 - **Calendario** (pantalla de inicio): vista de **mes** o de **semana**, como Google Calendar, con las próximas acciones de cada día (llamar, WhatsApp, email, visita, enviar presupuesto).
   - Las acciones pueden tener **hora** (opcional). La vista semanal va por franjas horarias (7:00–21:00) con una fila «Sin hora»; en la mensual se ve la hora delante.
   - Las vencidas salen en rojo. Arrastrando una acción a otro día u otra hora se cambia.
+  - Al pulsar una acción del calendario se abre el lead en **«✓ Marcar como hecha»**: comentario, resultado y **siguiente acción** (fecha y hora). La hecha se quita del calendario y queda en el historial; la siguiente aparece en su día.
   - Opción «Ocultar fin de semana» (se recuerda en cada navegador).
   - El número de la pestaña cuenta solo las acciones pendientes (de hoy, futuras o atrasadas).
   - Botones de aviso: vencidas, acciones de hoy, leads sin próxima acción y nuevos sin contactar.

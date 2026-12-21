@@ -526,7 +526,8 @@ const maxStage = l => { if (l.etapaMax) return l.etapaMax; return l.estado === "
 /* =================== FICHA DEL LEAD (panel lateral) =================== */
 let drawerDirty = false;
 const dirtyDrawer = () => drawerDirty;
-function openDrawer(id, tab = "seg", focusLog = false) { S.drawer = { id, tab, focusLog }; drawerDirty = false; renderDrawer(); }
+function openDrawer(id, tab = "seg", focusLog = false, doneOpen = false) { S.drawer = { id, tab, focusLog, doneOpen }; drawerDirty = false; renderDrawer(); }
+const ACC_TO_ACT = { Llamar: "Llamada", WhatsApp: "WhatsApp", Email: "Email", Visita: "Visita", "Enviar presupuesto": "Email" };
 function closeDrawer() {
   if (drawerDirty && !confirmBox("Hay cambios sin guardar. ¿Cerrar igualmente?")) return;
   stopDict(); S.drawer = null; drawerDirty = false; $("#layer").innerHTML = "";
@@ -579,7 +580,26 @@ function segHtml(l) {
       <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${hasPhone(x.tel) ? `<a class="btn sm" href="${telHref(x.tel)}">📞 ${esc(x.tel)}</a><a class="btn sm" target="_blank" rel="noopener" href="${waHref(x.tel)}">💬 WhatsApp</a>` : ""}${emailKeys(x.email).map(e => `<a class="btn sm" href="mailto:${esc(e)}">✉ ${esc(e)}</a>`).join("")}</span></div>`).join("")}</div>` : ""}
   <div class="box ${open && st === "none" ? "alert" : ""}">
     <h3>${open ? (st === "none" ? "⚠ Falta la próxima acción" : "Próxima acción") : "Lead cerrado"} ${open && st !== "none" ? dueHtml(l) : ""}</h3>
-    ${open ? `${nextFields("na", l)}<div class="row-btns"><button class="btn primary sm" id="naSave">Guardar próxima acción</button></div>` : `<p class="hint" style="margin:0">${esc(l.estado)}${l.cierre ? " el " + esc(nice(l.cierre)) : ""}${l.motivo ? " · Motivo: " + esc(l.motivo) + (l.motivoDetalle ? " (" + esc(l.motivoDetalle) + ")" : "") : ""}. Puedes reabrirlo cambiando el estado.</p>`}
+    ${open && l.accion ? `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn primary" id="dnOpen">✓ Marcar como hecha</button>
+      <button class="btn" id="naOpen">✎ Cambiar acción o fecha</button>
+      ${l.accionNota ? `<span class="hint">📝 ${esc(l.accionNota)}</span>` : ""}
+    </div>
+    <div id="dnBox" class="${S.drawer.doneOpen ? "" : "hidden"}" style="margin-top:12px;border-top:1px solid var(--line2);padding-top:12px">
+      <div class="hint" style="margin-bottom:8px"><b>Acción «${esc(l.accion)}» hecha.</b> Se quita del calendario y queda en el historial. Pon la siguiente para que aparezca en su día.</div>
+      <div class="fgrid">
+        <label class="f">Con<select id="dnC"><option value="">—</option>${l.contacts.map(x => `<option ${x === c ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>
+        <label class="f">Resultado<select id="dnR"><option value="">—</option>${S.L.RESULTS.map(r => `<option>${esc(r)}</option>`).join("")}</select></label>
+        <label class="f wide">Comentario<textarea id="dnX" style="min-height:70px" placeholder="Qué se habló, qué necesita…"></textarea></label>
+      </div>
+      <div class="row-btns" style="justify-content:flex-start;margin-top:4px"><button type="button" class="btn sm mic ${dict ? "" : "hidden"}" id="dnMic">🎤 Dictar</button><span class="hint" id="dnHint"></span></div>
+      <div class="hint" style="margin:10px 0 6px"><b>Siguiente acción</b> (se crea en el calendario en ese día)</div>
+      ${nextFields("dn", null)}
+      <div class="row-btns"><button class="btn primary" id="dnSave">Guardar como hecha</button></div>
+    </div>
+    <div id="naBox" class="hidden" style="margin-top:12px;border-top:1px solid var(--line2);padding-top:12px">${nextFields("na", l)}<div class="row-btns"><button class="btn primary sm" id="naSave">Guardar cambios</button></div></div>`
+    : open ? `${nextFields("na", l)}<div class="row-btns"><button class="btn primary sm" id="naSave">Guardar próxima acción</button></div>` : `<p class="hint" style="margin:0">${esc(l.estado)}${l.cierre ? " el " + esc(nice(l.cierre)) : ""}${l.motivo ? " · Motivo: " + esc(l.motivo) + (l.motivoDetalle ? " (" + esc(l.motivoDetalle) + ")" : "") : ""}. Puedes reabrirlo cambiando el estado.</p>`}
   </div>
   <div class="box"><h3>Estado</h3><div class="stages" id="stg">${S.L.STAGES.map(s => `<button class="${s === l.estado ? "on " + stCls(s) : ""}" data-s="${esc(s)}">${esc(s)}</button>`).join("")}</div></div>
   <div class="box" id="logBox"><h3>Registrar actividad</h3>
@@ -596,7 +616,8 @@ function segHtml(l) {
       <span class="hint" id="micHint"></span>
     </div>
     <div id="aiBar" class="aibar hidden"></div>
-    ${open ? `<div style="margin-top:12px"><div class="hint" style="margin-bottom:6px"><b>Siguiente paso</b> (si lo dejas vacío se mantiene el actual${l.accion ? ": " + esc(l.accion) + " " + esc(short(l.accionFecha)) : ""})</div>${nextFields("ac", null)}</div>` : ""}
+    ${open && l.accion ? `<label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="acDone" ${["late", "today"].includes(st) ? "checked" : ""}> Esto completa la acción programada (${esc(l.accion)} ${esc(short(l.accionFecha))}): quitarla del calendario</label>` : ""}
+    ${open ? `<div style="margin-top:12px"><div class="hint" style="margin-bottom:6px"><b>Siguiente paso</b> (se crea en el calendario en ese día)</div>${nextFields("ac", null)}</div>` : ""}
     <div class="row-btns"><button class="btn primary" id="actSave">Guardar actividad</button></div>
   </div>
   <div class="box"><h3>Historial <span class="hint">${l.acts.length} anotaciones</span></h3>
@@ -609,7 +630,27 @@ function segHtml(l) {
 function bindSeg(l) {
   const root = $("#drB");
   root.addEventListener("input", () => { drawerDirty = true; }, { once: false });
-  bindDates(root, "na"); bindDates(root, "ac");
+  bindDates(root, "na"); bindDates(root, "ac"); bindDates(root, "dn");
+  const dno = $("#dnOpen", root), nao = $("#naOpen", root);
+  if (dno) dno.onclick = () => { $("#dnBox", root).classList.toggle("hidden"); $("#naBox", root).classList.add("hidden"); if (!$("#dnBox", root).classList.contains("hidden")) $("#dnX", root).focus(); };
+  if (nao) nao.onclick = () => { $("#naBox", root).classList.toggle("hidden"); $("#dnBox", root).classList.add("hidden"); };
+  if (S.drawer.doneOpen) { S.drawer.doneOpen = false; setTimeout(() => { const b = $("#dnBox", root); if (b) { b.closest(".box").scrollIntoView({ block: "start", behavior: "smooth" }); $("#dnX", root).focus({ preventScroll: true }); } }, 60); }
+  const dm = $("#dnMic", root); if (dm) dm.onclick = () => toggleDict($("#dnX", root), dm, $("#dnHint", root));
+  const ds = $("#dnSave", root);
+  if (ds) ds.onclick = async () => {
+    const acc = $("#dnAcc", root).value, fec = $("#dnFec", root).value;
+    if (acc && !fec) { toast("Pon la fecha de la siguiente acción."); return; }
+    const next = acc ? { accion: acc, fecha: fec, hora: $("#dnHor", root).value, nota: $("#dnNot", root).value } : null;
+    if (!next && !confirmBox("No has puesto siguiente acción: el lead se quedará SIN próxima acción (saldrá en rojo). ¿Guardar igualmente?")) return;
+    await stopDict();
+    ds.disabled = true;
+    try {
+      const r = await post({ action: "addActivity", leadId: l.id, tipo: ACC_TO_ACT[l.accion] || "Nota", resultado: $("#dnR", root).value,
+        texto: $("#dnX", root).value.trim() || `Acción «${l.accion}» hecha.`, contacto: $("#dnC", root).value, next, clearNext: !next });
+      upsertLead(r.lead); const L = lead(l.id); L.acts = [r.act, ...L.acts.filter(a => a.id !== r.act.id)];
+      drawerDirty = false; toast(next ? `Hecha · siguiente: ${next.accion} el ${nice(next.fecha)}${next.hora ? " " + next.hora : ""}` : "Acción hecha y quitada del calendario"); renderAll(); renderDrawer(); refresh();
+    } catch (e) { toast(e.message); ds.disabled = false; }
+  };
   const quick = async (patch, label) => {
     try { const r = await post({ action: "saveLead", id: l.id, lead: patch }); upsertLead(r.lead); drawerDirty = false; toast(label); renderAll(); renderDrawer(); }
     catch (e) { toast(e.message); drawerDirty = false; renderDrawer(); }
@@ -641,11 +682,12 @@ function bindSeg(l) {
     if (!texto && !resultado) { toast("Escribe qué ha pasado o elige un resultado."); $("#actX", root).focus(); return; }
     const acc = $("#acAcc", root), next = acc && acc.value ? { accion: acc.value, fecha: $("#acFec", root).value, hora: $("#acHor", root).value, nota: $("#acNot", root).value } : null;
     if (next && !next.fecha) { toast("Pon la fecha del siguiente paso."); return; }
-    if (isOpen(l) && !next && !l.accion && !confirmBox("Este lead se quedará SIN próxima acción (saldrá en rojo). ¿Guardar igualmente?")) return;
+    const completes = !!($("#acDone", root) && $("#acDone", root).checked);
+    if (isOpen(l) && !next && (!l.accion || completes) && !confirmBox("Este lead se quedará SIN próxima acción (saldrá en rojo). ¿Guardar igualmente?")) return;
     await stopDict();
     const btn = $("#actSave", root); btn.disabled = true;
     try {
-      const r = await post({ action: "addActivity", leadId: l.id, tipo, resultado, texto, contacto: $("#actC", root).value, next });
+      const r = await post({ action: "addActivity", leadId: l.id, tipo, resultado, texto, contacto: $("#actC", root).value, next, clearNext: !next && completes });
       upsertLead(r.lead); const L = lead(l.id); L.acts = [r.act, ...L.acts.filter(a => a.id !== r.act.id)];
       drawerDirty = false; toast("Actividad guardada"); renderAll(); renderDrawer(); refresh();
     } catch (e) { toast(e.message); btn.disabled = false; }
@@ -1176,7 +1218,7 @@ function renderCalendar() {
     const ln = e.target.closest("#calLine button"); if (ln) { S.f.linea = ln.dataset.val; renderAll(); return; }
     const more = e.target.closest("[data-more]"); if (more) { S.cal.mode = "semana"; S.cal.date = more.dataset.more; renderCalendar(); return; }
     const al = e.target.closest("[data-alert]"); if (al) { showAlertList(al.dataset.alert, { late, none, nuevos, today: base.filter(l => dueState(l) === "today") }); return; }
-    const o = e.target.closest("[data-open]"); if (o) openDrawer(o.dataset.open, "seg");
+    const o = e.target.closest("[data-open]"); if (o) openDrawer(o.dataset.open, "seg", false, !!o.dataset.ev);
   };
   $("#calDone", root).onchange = e => { S.cal.done = e.target.checked; renderCalendar(); };
   $("#calNoWe", root).onchange = e => { S.cal.noWe = e.target.checked; try { localStorage.setItem("cv-cal-nowe", S.cal.noWe ? "1" : "0"); } catch (er) {} renderCalendar(); };

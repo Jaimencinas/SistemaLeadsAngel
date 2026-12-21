@@ -38,8 +38,26 @@ ok(await page.textContent("#cntCal") === String(cnt), "el contador del Calendari
 // hora: poner una acción hoy a las 10:30 y verla en su franja de la vista semanal
 const hid = await page.evaluate(() => __CRM.leads.find(l => l.accion).id);
 await page.evaluate(id => document.querySelector(`.ev[data-open="${id}"]`)?.click(), hid);
-await page.waitForSelector("#naHor");
+await page.waitForSelector("#dnBox:not(.hidden)");
+ok(true, "al abrir una acción desde el calendario aparece «Marcar como hecha»");
+await page.click("#naOpen"); await page.waitForSelector("#naHor");
 await page.click('[data-dates="na"] button[data-n="0"]'); await page.fill("#naHor", "10:30"); await page.click("#naSave"); await page.waitForTimeout(700); await page.click("#drX");
+// marcar como hecha desde el calendario y crear la siguiente para mañana a las 11:00
+const did = await page.evaluate(() => __CRM.leads.find(l => l.accion && l.accionFecha && l.estado !== "Nuevo" && !l.accionHora).id);
+const before = await page.evaluate(id => __CRM.leads.find(l => l.id === id).acts.length, did);
+await page.evaluate(id => document.querySelector(`.ev[data-ev="${id}"]`).click(), did);
+await page.waitForSelector("#dnBox:not(.hidden)");
+await page.fill("#dnX", "Hablado con compras, piden catálogo"); await page.selectOption("#dnR", "Interesado");
+await page.selectOption("#dnAcc", "Email"); await page.click('[data-dates="dn"] button[data-n="1"]'); await page.fill("#dnHor", "11:00");
+await page.click("#dnSave"); await page.waitForTimeout(900);
+const dn = await page.evaluate(([id, b]) => { const l = __CRM.leads.find(x => x.id === id); return { a: l.accion, h: l.accionHora, f: l.accionFecha, n: l.acts.length - b, t: l.acts[0].texto }; }, [did, before]);
+ok(dn.a === "Email" && dn.h === "11:00" && dn.f > new Date().toISOString().slice(0, 10) && dn.n >= 1 && /catálogo/.test(dn.t), "«Marcar como hecha» guarda el comentario y crea la siguiente acción otro día " + JSON.stringify(dn));
+await page.click("#drX").catch(() => {});
+ok(await page.evaluate(([id, d]) => { const e = document.querySelector(`.ev[data-ev="${id}"]`); return !!e && e.closest(".cal-d").dataset.day === d; }, [did, dn.f]), "la acción hecha sale del día y la nueva aparece en su día del calendario");
+// hecha sin siguiente acción: desaparece del calendario
+await page.evaluate(id => document.querySelector(`.ev[data-ev="${id}"]`).click(), did);
+await page.waitForSelector("#dnBox:not(.hidden)"); await page.fill("#dnX", "Enviado"); await page.click("#dnSave"); await page.waitForTimeout(900); await page.click("#drX").catch(() => {});
+ok(await page.evaluate(id => !document.querySelector(`.ev[data-ev="${id}"]`) && !__CRM.leads.find(l => l.id === id).accion, did), "hecha sin siguiente: se quita del calendario");
 await page.click('#calMode button[data-val="semana"]'); await page.waitForTimeout(200);
 ok(await page.evaluate(id => !!document.querySelector(`.calt-c.slot[data-hour="10:00"] .ev[data-ev="${id}"]`), hid), "la acción con hora sale en su franja (10:00) de la semana");
 // arrastrar a otra franja horaria
