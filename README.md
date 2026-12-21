@@ -8,12 +8,16 @@ CRM sencillo para el comercial de Volta Baterías (líneas **Litio** y **Plomo**
 ## Qué hace
 
 - **Calendario** (pantalla de inicio): vista de **mes** o de **semana**, como Google Calendar, con las próximas acciones de cada día (llamar, WhatsApp, email, visita, enviar presupuesto).
-  - Las vencidas salen en rojo. Arrastrando una acción a otro día se cambia su fecha.
+  - Las acciones pueden tener **hora** (opcional). La vista semanal va por franjas horarias (7:00–21:00) con una fila «Sin hora»; en la mensual se ve la hora delante.
+  - Las vencidas salen en rojo. Arrastrando una acción a otro día u otra hora se cambia.
+  - Opción «Ocultar fin de semana» (se recuerda en cada navegador).
+  - El número de la pestaña cuenta solo las acciones pendientes (de hoy, futuras o atrasadas).
   - Botones de aviso: vencidas, acciones de hoy, leads sin próxima acción y nuevos sin contactar.
   - Opción «Ver también lo ya hecho» para ver en cada día las actividades registradas.
 - **Tareas** semanales:
   - El administrador asigna, para una semana, una lista de leads que hay que llamar, visitar, etc., con instrucciones.
   - El comercial las completa documentando un comentario (obligatorio), el resultado, el estado del lead y la próxima acción. Todo queda en el historial del lead.
+  - **PDF resumen** (de la semana, las últimas 4 semanas o todas): por cliente, cada tarea con su estado, instrucciones, comentario y la próxima acción.
   - Se navega por semanas, con progreso de la semana y aviso de las tareas atrasadas (el administrador puede pasarlas a la semana actual).
 - **Embudo (Kanban):** Nuevo → Contactado → Interesado → No interesado → Presupuesto enviado → Negociación → Ganado / Perdido.
   - Lo último que se ha movido o tocado sale arriba de cada columna.
@@ -86,7 +90,7 @@ Puede ser el mismo token del calendario si le añades acceso a esta base.
 
 ## Tablas de Airtable
 
-- **Empresas:** un lead por empresa o delegación.
+- **Empresas:** un lead por empresa o delegación (incluye «Hora próxima acción»).
   - Datos y clasificación: estado, próxima acción, comercial, valor, etc.
   - Campos automáticos: «Fecha alta», «Primer contacto», «Fecha cierre» y «Etapa máxima», que sirve para calcular la conversión del embudo.
 - **Contactos:** las personas de cada empresa, enlazadas a Empresas.

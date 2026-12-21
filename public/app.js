@@ -78,7 +78,7 @@ function dueHtml(l) {
   if (st === "none") return `<span class="noact">⚠ Sin próxima acción</span>`;
   const d = daysBetween(todayS(), l.accionFecha);
   const rel = d === 0 ? "hoy" : d === 1 ? "mañana" : d === -1 ? "ayer" : d < 0 ? `hace ${-d} días` : `en ${d} días`;
-  return `<span class="due ${st}">${esc(l.accion)} · ${esc(short(l.accionFecha))} (${rel})</span>`;
+  return `<span class="due ${st}">${esc(l.accion)} · ${esc(short(l.accionFecha))}${l.accionHora ? " " + esc(l.accionHora) : ""} (${rel})</span>`;
 }
 
 let loading = null;
@@ -129,8 +129,9 @@ function renderHeader() {
   $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
   ["calendario", "tareas", "embudo", "lista", "resultados", "ajustes"].forEach(v => { const el = $("#v-" + v); el.classList.toggle("hidden", v !== S.view); if (v !== S.view && el.innerHTML) { el.innerHTML = ""; el.onclick = null; } });
   const mine = S.leads.filter(l => isOpen(l) && (!isAdmin() || !S.f.comercial || l.comercial === S.f.comercial));
-  const urgent = mine.filter(l => ["late", "today", "none"].includes(dueState(l))).length;
-  $("#cntCal").textContent = urgent; $("#cntCal").classList.toggle("hidden", !urgent);
+  // pendientes = acciones programadas que aún no se han hecho (de hoy, futuras o atrasadas). Sin próxima acción / nuevos no cuentan.
+  const urgent = mine.filter(l => ["late", "today", "ok"].includes(dueState(l))).length;
+  $("#cntCal").textContent = urgent; $("#cntCal").title = `${urgent} acciones pendientes (hoy, próximas o atrasadas)`; $("#cntCal").classList.toggle("hidden", !urgent);
   const pend = myTasks().filter(t => t.estado === "Pendiente" && t.semana <= mondayOf(todayS())).length;
   $("#cntTar").textContent = pend; $("#cntTar").classList.toggle("hidden", !pend);
 }
@@ -341,7 +342,7 @@ function exportCsv(rows) {
     ["País", l => l.pais], ["Provincia", l => l.provincia], ["Ciudad", l => l.ciudad], ["CIF", l => l.cif], ["Web", l => l.web],
     ["Contacto", l => mainContact(l)?.nombre || ""], ["Cargo", l => mainContact(l)?.cargo || ""], ["Teléfono", l => mainContact(l)?.tel || ""], ["Email", l => mainContact(l)?.email || ""],
     ["Productos", l => l.productos.join(", ")], ["Marcas", l => l.marcas.join(", ")], ["Potencial", l => l.potencial], ["Valor estimado (€)", l => l.valor || ""], ["Probabilidad (%)", l => l.prob ?? ""],
-    ["Próxima acción", l => l.accion], ["Fecha próxima acción", l => l.accionFecha || ""], ["Nota próxima acción", l => l.accionNota],
+    ["Próxima acción", l => l.accion], ["Fecha próxima acción", l => l.accionFecha || ""], ["Hora próxima acción", l => l.accionHora || ""], ["Nota próxima acción", l => l.accionNota],
     ["Comercial", l => l.comercial], ["Fecha alta", l => String(l.alta || "").slice(0, 10)], ["Primer contacto", l => String(l.primerContacto || "").slice(0, 10)], ["Fecha cierre", l => l.cierre || ""],
     ["Motivo pérdida", l => l.motivo], ["Nº actividades", l => l.acts.filter(a => a.tipo !== "Cambio de estado").length], ["Última actividad", l => String(l.acts.find(a => a.tipo !== "Cambio de estado")?.fecha || "").slice(0, 10)], ["Notas", l => l.notas]];
   const q = v => { const s = String(v ?? ""); return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -555,6 +556,7 @@ function nextFields(prefix, l) {
   return `<div class="fgrid">
     <label class="f">Próxima acción<select id="${prefix}Acc"><option value="">— Ninguna —</option>${S.L.ACTIONS.map(a => `<option ${a === v.accion ? "selected" : ""}>${a}</option>`).join("")}</select></label>
     <label class="f">Fecha<input type="date" id="${prefix}Fec" value="${esc(v.accionFecha || "")}"></label>
+    <label class="f">Hora (opcional)<input type="time" id="${prefix}Hor" step="900" value="${esc(v.accionHora || "")}"></label>
     <label class="f wide">Nota (opcional)<input id="${prefix}Not" value="${esc(v.accionNota || "")}" placeholder="Ej.: preguntar por el pedido de AGM"></label>
   </div>
   <div class="chips" data-dates="${prefix}">${[["Hoy", 0], ["Mañana", 1], ["+3 días", 3], ["+1 semana", 7], ["+2 semanas", 14], ["+1 mes", 30]].map(([t, n]) => `<button type="button" data-n="${n}">${t}</button>`).join("")}</div>`;
@@ -619,7 +621,7 @@ function bindSeg(l) {
     const accion = $("#naAcc", root).value, fecha = $("#naFec", root).value;
     if (accion && !fecha) { toast("Pon una fecha para la próxima acción."); return; }
     ns.disabled = true;
-    try { const r = await post({ action: "setNext", id: l.id, accion, fecha, nota: $("#naNot", root).value }); upsertLead(r.lead); drawerDirty = false; toast("Próxima acción guardada"); renderAll(); renderDrawer(); }
+    try { const r = await post({ action: "setNext", id: l.id, accion, fecha, hora: $("#naHor", root).value, nota: $("#naNot", root).value }); upsertLead(r.lead); drawerDirty = false; toast("Próxima acción guardada"); renderAll(); renderDrawer(); }
     catch (e) { toast(e.message); ns.disabled = false; }
   };
   $("#stg", root).onclick = async e => { const b = e.target.closest("button[data-s]"); if (!b || b.dataset.s === l.estado) return; await moveTo(l.id, b.dataset.s); drawerDirty = false; renderDrawer(); };
@@ -637,7 +639,7 @@ function bindSeg(l) {
   $("#actSave", root).onclick = async () => {
     const texto = $("#actX", root).value.trim(), resultado = $("#actR", root).value;
     if (!texto && !resultado) { toast("Escribe qué ha pasado o elige un resultado."); $("#actX", root).focus(); return; }
-    const acc = $("#acAcc", root), next = acc && acc.value ? { accion: acc.value, fecha: $("#acFec", root).value, nota: $("#acNot", root).value } : null;
+    const acc = $("#acAcc", root), next = acc && acc.value ? { accion: acc.value, fecha: $("#acFec", root).value, hora: $("#acHor", root).value, nota: $("#acNot", root).value } : null;
     if (next && !next.fecha) { toast("Pon la fecha del siguiente paso."); return; }
     if (isOpen(l) && !next && !l.accion && !confirmBox("Este lead se quedará SIN próxima acción (saldrá en rojo). ¿Guardar igualmente?")) return;
     await stopDict();
@@ -896,7 +898,7 @@ function openQuickAdd() {
     if (dupes.length && !confirmBox(`Hay ${dupes.length} posible(s) duplicado(s). ¿Crear el lead igualmente?`)) return;
     const zonaV = $("#qZona", el).value.trim();
     const body = { empresa, linea, tipo: $("#qTipo", el).value, origen: $("#qOri", el).value, valor: $("#qVal", el).value, cif: $("#qCif", el).value, ciudad: zonaV, pais: "España",
-      accion, accionFecha: fecha, accionNota: $("#qnNot", el).value, notas: $("#qNota", el).value };
+      accion, accionFecha: fecha, accionHora: $("#qnHor", el).value, accionNota: $("#qnNot", el).value, notas: $("#qNota", el).value };
     if (isAdmin()) body.comercial = $("#qCom", el).value;
     const tel = $("#qTel", el).value.trim(), email = $("#qMail", el).value.trim(), con = $("#qCon", el).value.trim();
     const contacts = (con || tel || email) ? [{ nombre: con || "Contacto", tel, email, principal: true }] : [];
@@ -1084,6 +1086,7 @@ const localDay = s => iso(new Date(s));
 function calLeads() {
   return S.leads.filter(l => (!isAdmin() || !S.f.comercial || l.comercial === S.f.comercial) && (!S.f.linea || l.linea === S.f.linea));
 }
+const evTime = e => e.kind === "done" ? new Date(e.a.fecha).toTimeString().slice(0, 5) : (e.l.accionHora || "");
 function calEvents(from, to) {
   const ev = {}; const add = (d, e) => { if (d >= from && d <= to) (ev[d] ||= []).push(e); };
   const t = todayS();
@@ -1091,34 +1094,62 @@ function calEvents(from, to) {
     if (isOpen(l) && l.accion && l.accionFecha) add(l.accionFecha, { l, kind: l.accionFecha < t ? "late" : "todo" });
     if (S.cal.done) for (const a of l.acts) if (a.tipo !== "Cambio de estado") add(localDay(a.fecha), { l, a, kind: "done" });
   }
-  for (const d in ev) ev[d].sort((x, y) => (x.kind === "done") - (y.kind === "done") || (y.l.valor - x.l.valor));
+  // primero las que tienen hora (en orden), luego las que no; lo hecho al final
+  for (const d in ev) ev[d].sort((x, y) => (x.kind === "done") - (y.kind === "done") || (evTime(x) || "99").localeCompare(evTime(y) || "99") || (y.l.valor - x.l.valor));
   return ev;
 }
-function evHtml(e, week) {
-  const l = e.l;
-  if (e.kind === "done") return `<div class="ev done" data-open="${l.id}" title="Hecho: ${esc(e.a.tipo)} · ${esc(l.empresa)}"><span class="ico">✓ ${ACT_ICON[e.a.tipo] || ""}</span><span class="t">${esc(l.empresa)}</span>${week && e.a.resultado ? `<small>${esc(e.a.resultado)}</small>` : ""}</div>`;
+function evHtml(e, big) {
+  const l = e.l, h = evTime(e);
+  if (e.kind === "done") return `<div class="ev done" data-open="${l.id}" title="Hecho: ${esc(e.a.tipo)} · ${esc(l.empresa)}"><span class="ico">✓ ${ACT_ICON[e.a.tipo] || ""}</span>${h ? `<b class="hh">${h}</b>` : ""}<span class="t">${esc(l.empresa)}</span>${big && e.a.resultado ? `<small>${esc(e.a.resultado)}</small>` : ""}</div>`;
   const c = mainContact(l);
-  return `<div class="ev ${esc(l.linea)} ${e.kind === "late" ? "late" : ""}" draggable="true" data-ev="${l.id}" data-open="${l.id}" title="${esc(l.accion)} · ${esc(l.empresa)}${l.accionNota ? " — " + esc(l.accionNota) : ""}">
-    <span class="ico">${ACC_ICON[l.accion] || "•"}</span><span class="t">${week ? `<b>${esc(l.empresa)}</b>` : esc(l.empresa)}</span>
-    ${week ? `<small>${esc(l.accion)}${e.kind === "late" ? " · vencida" : ""}</small>${l.accionNota ? `<small>📝 ${esc(l.accionNota)}</small>` : ""}${c && c.tel ? `<small class="mono">${esc(c.tel)}</small>` : ""}${isAdmin() && l.comercial ? `<small>👤 ${esc(l.comercial)}</small>` : ""}` : ""}
+  return `<div class="ev ${esc(l.linea)} ${e.kind === "late" ? "late" : ""}" draggable="true" data-ev="${l.id}" data-open="${l.id}" title="${h ? h + " · " : ""}${esc(l.accion)} · ${esc(l.empresa)}${l.accionNota ? " — " + esc(l.accionNota) : ""}">
+    ${big ? `<span><span class="ico">${ACC_ICON[l.accion] || "•"}</span> ${h ? `<b class="hh">${h}</b>` : ""}</span>` : `<span class="ico">${ACC_ICON[l.accion] || "•"}</span>${h ? `<b class="hh">${h}</b>` : ""}`}<span class="t">${big ? `<b>${esc(l.empresa)}</b>` : esc(l.empresa)}</span>
+    ${big ? `<small>${esc(l.accion)}${e.kind === "late" ? " · vencida" : ""}</small>${l.accionNota ? `<small>📝 ${esc(l.accionNota)}</small>` : ""}${c && c.tel ? `<small class="mono">${esc(c.tel)}</small>` : ""}${isAdmin() && l.comercial ? `<small>👤 ${esc(l.comercial)}</small>` : ""}` : ""}
   </div>`;
 }
+const H0 = 7, H1 = 21; // franja visible en la vista semanal
 function renderCalendar() {
   const root = $("#v-calendario");
   const t = todayS();
   if (!S.cal.date) S.cal.date = t;
-  const week = S.cal.mode === "semana";
+  if (S.cal.noWe === undefined) { try { S.cal.noWe = localStorage.getItem("cv-cal-nowe") === "1"; } catch (e) { S.cal.noWe = false; } }
+  const week = S.cal.mode === "semana", noWe = S.cal.noWe;
   const cur = parse(S.cal.date);
   let from, to, title;
-  if (week) { from = mondayOf(S.cal.date); to = addDays(from, 6); const a = parse(from), b = parse(to); title = `${a.getDate()} ${a.getMonth() === b.getMonth() ? "" : MES[a.getMonth()] + " "}– ${b.getDate()} ${MES[b.getMonth()]} ${b.getFullYear()}`; }
+  if (week) { from = mondayOf(S.cal.date); to = addDays(from, noWe ? 4 : 6); const a = parse(from), b = parse(to); title = `${a.getDate()} ${a.getMonth() === b.getMonth() ? "" : MES[a.getMonth()] + " "}– ${b.getDate()} ${MES[b.getMonth()]} ${b.getFullYear()}`; }
   else { const first = iso(new Date(cur.getFullYear(), cur.getMonth(), 1)), last = iso(new Date(cur.getFullYear(), cur.getMonth() + 1, 0)); from = mondayOf(first); to = addDays(mondayOf(last), 6); title = `${MESES[cur.getMonth()]} ${cur.getFullYear()}`; }
   const ev = calEvents(from, to);
   const base = calLeads().filter(isOpen);
   const late = base.filter(l => dueState(l) === "late"), none = base.filter(l => dueState(l) === "none");
   const nuevos = base.filter(l => l.estado === "Nuevo" && !l.primerContacto && !l.acts.some(a => a.tipo !== "Nota" && a.tipo !== "Cambio de estado"));
   const todayN = base.filter(l => dueState(l) === "today").length;
-  const days = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+  const days = []; for (let d = from; d <= to; d = addDays(d, 1)) { const wd = parse(d).getDay(); if (!(noWe && (wd === 0 || wd === 6))) days.push(d); }
+  const N = days.length && !week ? (noWe ? 5 : 7) : days.length;
+  const names = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].slice(0, noWe ? 5 : 7);
   const MAXM = 4;
+  let grid;
+  if (week) {
+    // vista semanal por horas: fila «Sin hora» + una fila por hora
+    const slotOf = e => { const h = evTime(e); if (!h) return "x"; const n = Math.min(H1, Math.max(H0, Number(h.slice(0, 2)))); return n; };
+    const rows = ["x"]; for (let h = H0; h <= H1; h++) rows.push(h);
+    grid = `<div class="calt" style="grid-template-columns:58px repeat(${days.length},minmax(0,1fr))">
+      <div class="calt-c hd"></div>${days.map(d => { const dd = parse(d); return `<div class="calt-c hd ${d === t ? "today" : ""}">${DIA[dd.getDay()]} <b>${dd.getDate()}</b> ${MES[dd.getMonth()]}</div>`; }).join("")}
+      ${rows.map(r => `<div class="calt-c lab">${r === "x" ? "Sin hora" : pad(r) + ":00"}</div>${days.map(d => {
+        const list = (ev[d] || []).filter(e => slotOf(e) === r);
+        return `<div class="calt-c slot ${r === "x" ? "allday" : ""} ${d === t ? "today" : ""}" data-day="${d}" data-hour="${r === "x" ? "" : pad(r) + ":00"}">${list.map(e => evHtml(e, true)).join("")}</div>`;
+      }).join("")}`).join("")}
+    </div>`;
+  } else {
+    grid = `<div class="cal-h" style="grid-template-columns:repeat(${N},1fr)">${names.map(d => `<div>${d}</div>`).join("")}</div>
+    <div class="cal-g" style="grid-template-columns:repeat(${N},1fr)">${days.map(d => {
+      const list = ev[d] || [], dd = parse(d), out = dd.getMonth() !== cur.getMonth(), wd = dd.getDay();
+      return `<div class="cal-d ${out ? "out" : ""} ${wd === 0 || wd === 6 ? "we" : ""} ${d === t ? "today" : ""}" data-day="${d}">
+        <div class="num"><b>${dd.getDate()}</b>${list.length ? `<span class="hint">${list.filter(e => e.kind !== "done").length || ""}</span>` : ""}</div>
+        ${list.slice(0, MAXM).map(e => evHtml(e, false)).join("")}
+        ${list.length > MAXM ? `<div class="cal-more" data-more="${d}">+ ${list.length - MAXM} más</div>` : ""}
+      </div>`;
+    }).join("")}</div>`;
+  }
   root.innerHTML = `
   <div class="cal-bar">
     <button class="btn" data-nav="0">Hoy</button>
@@ -1127,6 +1158,7 @@ function renderCalendar() {
     <div class="seg" id="calMode"><button data-val="mes" class="${!week ? "on" : ""}">Mes</button><button data-val="semana" class="${week ? "on" : ""}">Semana</button></div>
     <div class="seg" id="calLine">${["", "Litio", "Plomo", "Ambas"].map(x => `<button data-val="${x}" class="${S.f.linea === x ? "on" : ""}">${x ? `<span class="lnd ${x}"></span>${x}` : "Todas"}</button>`).join("")}</div>
     ${isAdmin() ? `<select id="calCom" class="inp" style="padding:6px 9px"><option value="">Todos los comerciales</option>${salesNames().map(n => `<option ${n === S.f.comercial ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="calNoWe" ${noWe ? "checked" : ""}> Ocultar fin de semana</label>
     <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="calDone" ${S.cal.done ? "checked" : ""}> Ver también lo ya hecho</label>
   </div>
   <div class="cal-alerts">
@@ -1135,19 +1167,8 @@ function renderCalendar() {
     <button class="${none.length ? "bad" : ""}" data-alert="none">${none.length} sin próxima acción</button>
     <button data-alert="new">${nuevos.length} nuevos sin contactar</button>
   </div>
-  <div class="cal ${week ? "cal-w" : ""}">
-    <div class="cal-h">${["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map(d => `<div>${d}</div>`).join("")}</div>
-    <div class="cal-g">${days.map((d, i) => {
-      const list = ev[d] || [], dd = parse(d), out = !week && dd.getMonth() !== cur.getMonth();
-      const shown = week ? list : list.slice(0, MAXM);
-      return `<div class="cal-d ${out ? "out" : ""} ${i % 7 > 4 ? "we" : ""} ${d === t ? "today" : ""}" data-day="${d}">
-        <div class="num"><b>${dd.getDate()}${week ? " " + MES[dd.getMonth()] : ""}</b>${list.length ? `<span class="hint">${list.filter(e => e.kind !== "done").length || ""}</span>` : ""}</div>
-        ${shown.map(e => evHtml(e, week)).join("")}
-        ${!week && list.length > MAXM ? `<div class="cal-more" data-more="${d}">+ ${list.length - MAXM} más</div>` : ""}
-      </div>`;
-    }).join("")}</div>
-  </div>
-  <p class="hint">Cada recuadro es una próxima acción: pulsa para abrir el lead y registrar lo hecho, o arrástralo a otro día para cambiar la fecha. En rojo, las vencidas.</p>`;
+  <div class="cal ${week ? "cal-w" : ""}">${grid}</div>
+  <p class="hint">${week ? "Arrastra una acción a otra hora o a otro día para cambiarla; a «Sin hora» para quitarle la hora." : "Arrastra una acción a otro día para cambiar la fecha (mantiene su hora)."} Pulsa una acción para abrir el lead. En rojo, las vencidas.</p>`;
   root.onclick = e => {
     const nav = e.target.closest("[data-nav]");
     if (nav) { const n = Number(nav.dataset.nav); if (!n) S.cal.date = todayS(); else if (week) S.cal.date = addDays(S.cal.date, 7 * n); else { const c = parse(S.cal.date); S.cal.date = iso(new Date(c.getFullYear(), c.getMonth() + n, 1)); } renderCalendar(); return; }
@@ -1158,24 +1179,31 @@ function renderCalendar() {
     const o = e.target.closest("[data-open]"); if (o) openDrawer(o.dataset.open, "seg");
   };
   $("#calDone", root).onchange = e => { S.cal.done = e.target.checked; renderCalendar(); };
+  $("#calNoWe", root).onchange = e => { S.cal.noWe = e.target.checked; try { localStorage.setItem("cv-cal-nowe", S.cal.noWe ? "1" : "0"); } catch (er) {} renderCalendar(); };
   const cc = $("#calCom", root); if (cc) cc.onchange = () => { S.f.comercial = cc.value; renderAll(); };
-  // arrastrar una acción a otro día = cambiar su fecha
   let dragId = null;
   $$(".ev[data-ev]", root).forEach(el => {
     el.addEventListener("dragstart", e => { dragId = el.dataset.ev; el.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId); });
     el.addEventListener("dragend", () => el.classList.remove("dragging"));
   });
-  $$(".cal-d", root).forEach(cell => {
+  $$(".cal-d, .calt-c.slot", root).forEach(cell => {
     cell.addEventListener("dragover", e => { e.preventDefault(); cell.classList.add("over"); });
     cell.addEventListener("dragleave", e => { if (!cell.contains(e.relatedTarget)) cell.classList.remove("over"); });
-    cell.addEventListener("drop", e => { e.preventDefault(); cell.classList.remove("over"); const id = e.dataTransfer.getData("text/plain") || dragId; if (id) reschedule(id, cell.dataset.day); });
+    cell.addEventListener("drop", e => {
+      e.preventDefault(); cell.classList.remove("over");
+      const id = e.dataTransfer.getData("text/plain") || dragId; if (!id) return;
+      if (cell.dataset.hour !== undefined) { const l = lead(id); const keepMin = l && l.accionHora && cell.dataset.hour && l.accionHora.slice(0, 2) === cell.dataset.hour.slice(0, 2); reschedule(id, cell.dataset.day, keepMin ? l.accionHora : cell.dataset.hour); }
+      else reschedule(id, cell.dataset.day);
+    });
   });
 }
-async function reschedule(id, day) {
-  const l = lead(id); if (!l || l.accionFecha === day) return;
-  const prev = l.accionFecha; l.accionFecha = day; renderAll();
-  try { const r = await post({ action: "setNext", id, accion: l.accion, fecha: day, nota: l.accionNota }); upsertLead(r.lead); toast(`${l.empresa}: ${l.accion} el ${nice(day)}`); }
-  catch (e) { l.accionFecha = prev; toast(e.message); }
+async function reschedule(id, day, hora) {
+  const l = lead(id); if (!l) return;
+  const nh = hora === undefined ? l.accionHora : hora;
+  if (l.accionFecha === day && (l.accionHora || "") === (nh || "")) return;
+  const prev = [l.accionFecha, l.accionHora]; l.accionFecha = day; l.accionHora = nh; renderAll();
+  try { const r = await post({ action: "setNext", id, accion: l.accion, fecha: day, hora: nh, nota: l.accionNota }); upsertLead(r.lead); toast(`${l.empresa}: ${l.accion} el ${nice(day)}${nh ? " a las " + nh : ""}`); }
+  catch (e) { [l.accionFecha, l.accionHora] = prev; toast(e.message); }
   renderAll();
 }
 function showAlertList(kind, sets) {
@@ -1234,7 +1262,8 @@ function renderTasks() {
     <h2 style="text-transform:none">${esc(weekLabel(S.tw))}</h2>
     ${isAdmin() ? `<select id="tCom" class="inp" style="padding:6px 9px"><option value="">Todos los comerciales</option>${salesNames().map(n => `<option ${n === S.tf.comercial ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
     <div class="seg" id="tEst">${[["", "Todas"], ["Pendiente", "Pendientes"], ["Hecha", "Hechas"]].map(([v, t]) => `<button data-val="${v}" class="${S.tf.estado === v ? "on" : ""}">${t}</button>`).join("")}</div>
-    ${isAdmin() ? `<button class="btn primary" id="tNew" style="margin-left:auto">＋ Asignar tareas</button>` : ""}
+    <span style="margin-left:auto;display:flex;gap:6px;align-items:center"><select id="tPdfP" class="inp" style="padding:6px 8px"><option value="semana">Esta semana (la mostrada)</option><option value="mes">Últimas 4 semanas</option><option value="todo">Todas</option></select><button class="btn" id="tPdf" title="Resumen por cliente con lo hecho y los comentarios">⤓ PDF resumen</button></span>
+    ${isAdmin() ? `<button class="btn primary" id="tNew">＋ Asignar tareas</button>` : ""}
   </div>
   <div class="kpis">
     <div class="kpi"><small>Tareas de la semana</small><b>${ws.length}</b><div class="s">${ws.filter(t => t.estado === "Pendiente").length} pendientes</div></div>
@@ -1251,6 +1280,7 @@ function renderTasks() {
     const w = e.target.closest("[data-w]"); if (w) { const n = Number(w.dataset.w); S.tw = n ? addDays(S.tw, 7 * n) : thisMon; renderTasks(); return; }
     const es = e.target.closest("#tEst button"); if (es) { S.tf.estado = es.dataset.val; renderTasks(); return; }
     if (e.target.closest("#tNew")) { openAssign(); return; }
+    if (e.target.closest("#tPdf")) { exportTasksPdf($("#tPdfP", root).value); return; }
     if (e.target.closest("#tMoveOld")) {
       if (!confirmBox(`¿Pasar las ${overdue.length} tareas atrasadas a esta semana?`)) return;
       try { await post({ action: "moveTasks", ids: overdue.map(t => t.id), semana: thisMon }); toast("Tareas movidas a esta semana"); await refresh(); } catch (er) { toast(er.message); }
@@ -1263,6 +1293,62 @@ function renderTasks() {
     const o = e.target.closest("[data-open]"); if (o) openDrawer(o.dataset.open);
   };
   const tc = $("#tCom", root); if (tc) tc.onchange = () => { S.tf.comercial = tc.value; renderAll(); };
+}
+// Resumen en PDF de las tareas: por cliente, todo lo hecho con sus comentarios
+function exportTasksPdf(period) {
+  const thisMon = mondayOf(todayS());
+  let ts = myTasks();
+  let label;
+  if (period === "semana") { ts = ts.filter(t => t.semana === S.tw); label = weekLabel(S.tw); }
+  else if (period === "mes") { const f = addDays(thisMon, -28); ts = ts.filter(t => t.semana >= f); label = `Últimas 4 semanas (desde el ${nice(f)})`; }
+  else label = "Todas las tareas";
+  ts = ts.filter(t => lead(t.lead));
+  if (!ts.length) { toast("No hay tareas en ese periodo."); return; }
+  const byLead = {}; ts.forEach(t => (byLead[t.lead] ||= []).push(t));
+  const leadsSorted = Object.keys(byLead).map(lead).sort((a, b) => a.empresa.localeCompare(b.empresa, "es"));
+  const done = ts.filter(t => t.estado === "Hecha").length, nr = ts.filter(t => t.estado === "No realizada").length, pend = ts.length - done - nr;
+  const P = new MiniPDF(), W = P.W, H = P.H, M = 42, CW = W - 2 * M;
+  let y = 0;
+  const header = cont => {
+    P.rect(0, 0, W, 7, HEX.accent);
+    P.text(M, 44, "Comercial Volta", { size: 20, bold: true }); P.textR(W - M, 44, "Volta Baterías · Resumen de tareas", { size: 9, color: HEX.mute });
+    P.text(M, 71, label + (cont ? " (continuación)" : ""), { size: 14, bold: true });
+    P.textR(W - M, 71, isAdmin() && S.tf.comercial ? S.tf.comercial : isAdmin() ? "Todos los comerciales" : S.session.name, { size: 10, color: HEX.ink2 });
+    P.line(M, 82, W - M, 82, HEX.line, .8); y = 100;
+  };
+  const need = h => { if (y + h > H - 56) { P.addPage(); header(true); } };
+  const para = (txt, o = {}) => { const size = o.size || 9.5, x = M + (o.indent || 0); P.wrap(txt, size, o.bold, CW - (o.indent || 0) - 6).forEach(line => { need(size + 4); P.text(x, y, line, { size, bold: o.bold, color: o.color || HEX.ink2 }); y += size + 3.5; }); };
+  header(false);
+  P.rect(M, y, CW, 50, HEX.soft);
+  P.text(M + 12, y + 19, `${ts.length} tareas · ${leadsSorted.length} clientes · ${done} hechas · ${nr} no realizadas · ${pend} pendientes`, { size: 10.5, bold: true });
+  P.text(M + 12, y + 36, `Cumplimiento: ${Math.round(done / ts.length * 100)} %   ·   Generado el ${new Date().toLocaleString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}`, { size: 9.5, color: HEX.ink2 });
+  y += 70;
+  for (const l of leadsSorted) {
+    const list = byLead[l.id].sort((a, b) => String(a.semana).localeCompare(String(b.semana)) || String(a.hecha || "").localeCompare(String(b.hecha || "")));
+    const c = mainContact(l);
+    need(60);
+    const y0 = y;
+    P.wrap(l.empresa, 12.5, true, CW - 14).forEach(t => { P.text(M + 10, y, t, { size: 12.5, bold: true }); y += 15; });
+    P.text(M + 10, y, [l.linea, l.tipo, zona(l), "Estado: " + l.estado, isAdmin() ? l.comercial : ""].filter(Boolean).join("  ·  "), { size: 9, color: HEX.ink2 }); y += 12;
+    if (c) { P.text(M + 10, y, [c.nombre, c.tel, c.email].filter(Boolean).join("  ·  "), { size: 9, color: HEX.mute }); y += 12; }
+    P.rect(M, y0 - 11, 3, y - y0 + 6, HEX[l.linea] || HEX.line);
+    y += 4;
+    for (const t of list) {
+      const st = t.estado === "Hecha" ? "HECHA" : t.estado === "No realizada" ? "NO REALIZADA" : "PENDIENTE";
+      const col = t.estado === "Hecha" ? HEX.ok : t.estado === "No realizada" ? HEX.bad : HEX.warn;
+      need(30);
+      P.text(M + 18, y, `${t.tipo} · ${weekLabel(t.semana)}`, { size: 10, bold: true, color: HEX.ink });
+      P.textR(W - M, y, st + (t.hecha ? " · " + nice(localDay(t.hecha)) : ""), { size: 9, bold: true, color: col }); y += 13;
+      if (t.instrucciones) para("Instrucciones: " + t.instrucciones, { indent: 18, size: 9, color: HEX.mute });
+      if (t.comentario) para("Comentario: " + t.comentario, { indent: 18, size: 9.5, color: HEX.ink });
+      y += 4;
+    }
+    if (isOpen(l)) para(l.accion ? `Próxima acción: ${l.accion} · ${nice(l.accionFecha)}${l.accionHora ? " " + l.accionHora : ""}${l.accionNota ? " · " + l.accionNota : ""}` : "SIN PRÓXIMA ACCIÓN", { indent: 18, size: 9, bold: true, color: l.accion ? HEX.ink2 : HEX.bad });
+    y += 4; need(10); P.line(M, y, W - M, y, HEX.line, .4); y += 16;
+  }
+  P.pages.forEach((p, i) => { P.cur = p; P.line(M, H - 40, W - M, H - 40, HEX.line, .5); P.text(M, H - 26, "Comercial Volta · Resumen de tareas", { size: 8, color: HEX.mute }); P.textR(W - M, H - 26, `Página ${i + 1} de ${P.pages.length}`, { size: 8, color: HEX.mute }); });
+  download(`Resumen tareas ${period === "semana" ? S.tw : todayS()}.pdf`, new Blob([P.output()], { type: "application/pdf" }));
+  toast("PDF de tareas descargado");
 }
 // Completar una tarea: comentario obligatorio + próxima acción (si el lead sigue abierto)
 function openComplete(taskId) {
@@ -1297,7 +1383,7 @@ function openComplete(taskId) {
     if (S.L.OPEN.includes(est)) {
       const acc = $("#cnAcc", el).value, f = $("#cnFec", el).value;
       if (acc && !f) return err("Pon la fecha de la próxima acción.");
-      if (acc) next = { accion: acc, fecha: f, nota: $("#cnNot", el).value };
+      if (acc) next = { accion: acc, fecha: f, hora: $("#cnHor", el).value, nota: $("#cnNot", el).value };
       else if (!l.accion || dueState(l) === "late") return err("Pon la próxima acción y su fecha.");
     }
     if (est === "Perdido" && !$("#cMot", el).value) return err("Elige el motivo de pérdida.");

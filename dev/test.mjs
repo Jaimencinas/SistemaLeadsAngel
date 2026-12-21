@@ -32,8 +32,25 @@ const mv = await page.evaluate(() => { const e = document.querySelector(".cal .e
   e.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt })); target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt })); return [id, target.dataset.day]; });
 await page.waitForTimeout(700);
 ok(await page.evaluate(([id, d]) => __CRM.leads.find(l => l.id === id).accionFecha === d, mv), "arrastrar en el calendario reprograma la acción");
+// contador: solo acciones pendientes (hoy, futuras o atrasadas)
+const cnt = await page.evaluate(() => __CRM.leads.filter(l => ["Nuevo","Contactado","Interesado","Presupuesto enviado","Negociación"].includes(l.estado) && l.accion && l.accionFecha).length);
+ok(await page.textContent("#cntCal") === String(cnt), "el contador del Calendario cuenta solo acciones pendientes (" + cnt + ")");
+// hora: poner una acción hoy a las 10:30 y verla en su franja de la vista semanal
+const hid = await page.evaluate(() => __CRM.leads.find(l => l.accion).id);
+await page.evaluate(id => document.querySelector(`.ev[data-open="${id}"]`)?.click(), hid);
+await page.waitForSelector("#naHor");
+await page.click('[data-dates="na"] button[data-n="0"]'); await page.fill("#naHor", "10:30"); await page.click("#naSave"); await page.waitForTimeout(700); await page.click("#drX");
 await page.click('#calMode button[data-val="semana"]'); await page.waitForTimeout(200);
+ok(await page.evaluate(id => !!document.querySelector(`.calt-c.slot[data-hour="10:00"] .ev[data-ev="${id}"]`), hid), "la acción con hora sale en su franja (10:00) de la semana");
+// arrastrar a otra franja horaria
+await page.evaluate(id => { const e = document.querySelector(`.ev[data-ev="${id}"]`); const day = e.closest(".slot").dataset.day; const target = document.querySelector(`.calt-c.slot[data-day="${day}"][data-hour="16:00"]`); const dt = new DataTransfer();
+  e.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt })); target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt })); }, hid);
+await page.waitForTimeout(700);
+ok(await page.evaluate(id => __CRM.leads.find(l => l.id === id).accionHora === "16:00", hid), "arrastrar a otra hora cambia la hora");
+await page.check("#calNoWe"); await page.waitForTimeout(200);
+ok((await page.$$(".calt-c.hd")).length === 6, "ocultar fin de semana deja lunes a viernes");
 await page.screenshot({ path: out + "/1b-semana.png" });
+await page.uncheck("#calNoWe");
 await page.click('[data-alert="late"]'); await page.waitForSelector("#alList"); await page.click(".modal [data-x]");
 
 // alta rápida con duplicado
@@ -174,6 +191,10 @@ await page.click("#cOk"); await page.waitForTimeout(1300);
 const tk = await page.evaluate(() => { const t = __CRM.tasks.find(t => t.estado === "Hecha"); const l = t && __CRM.leads.find(x => x.id === t.lead); return t && { c: t.comentario, e: l.estado, a: l.accion, h: l.acts.some(a => a.tipo === "Visita" && /AGM/.test(a.texto)) }; });
 ok(tk && tk.e === "Interesado" && tk.a === "Enviar presupuesto" && tk.h, "completar tarea documenta en el historial y fija la próxima acción " + JSON.stringify(tk));
 await page.screenshot({ path: out + "/8d-tareas-comercial.png", fullPage: true });
+let [tdl] = await Promise.all([page.waitForEvent("download"), page.click("#tPdf")]);
+const tpdf = fs.readFileSync(await tdl.path());
+ok(tpdf.slice(0, 5).toString() === "%PDF-" && tpdf.length > 1500, "PDF resumen de tareas (" + tpdf.length + " bytes)");
+fs.writeFileSync(out + "/resumen-tareas.pdf", tpdf);
 
 // comercial nuevo solo ve lo suyo
 await login("333333");

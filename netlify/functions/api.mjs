@@ -14,6 +14,8 @@ const allProducts = () => [...LX.PRODUCTS.Litio, ...LX.PRODUCTS.Plomo];
 const oneOfL = (v, list, prev) => list.includes(v) ? v : (v && v === prev ? v : null);
 const att = a => ({ id: a.id, url: a.url, name: a.filename, contentType: a.type || "", size: a.size || 0 });
 const link = v => Array.isArray(v) ? v[0] : null;
+// Hora «HH:MM» (o vacío)
+const hhmm = v => { const m = String(v || "").trim().match(/^(\d{1,2})[:.h](\d{2})$/); if (!m || +m[1] > 23 || +m[2] > 59) return ""; return `${m[1].padStart(2, "0")}:${m[2]}`; };
 
 /* ---------- registro de Airtable -> objeto de la web ---------- */
 function leadOut(r) {
@@ -24,7 +26,7 @@ function leadOut(r) {
     productos: f.Productos || [], marcas: f.Marcas || [], potencial: f.Potencial || "",
     valor: Number(f["Valor estimado"]) || 0, prob: f.Probabilidad == null ? null : Number(f.Probabilidad),
     estado: f.Estado || "Nuevo", etapaMax: f["Etapa máxima"] || "", motivo: f["Motivo pérdida"] || "", motivoDetalle: f["Detalle pérdida"] || "",
-    accion: f["Próxima acción"] || "", accionFecha: f["Fecha próxima acción"] || null, accionNota: f["Nota próxima acción"] || "",
+    accion: f["Próxima acción"] || "", accionFecha: f["Fecha próxima acción"] || null, accionNota: f["Nota próxima acción"] || "", accionHora: f["Hora próxima acción"] || "",
     comercial: f.Comercial || "", notas: f.Notas || "", adjuntos: (f.Adjuntos || []).map(att),
     alta: f["Fecha alta"] || r.createdTime || null, mod: f["Última modificación"] || r.createdTime || null, primerContacto: f["Primer contacto"] || null, cierre: f["Fecha cierre"] || null,
     ref: f["Ref Excel"] || null, holdedId: f["Holded ID"] || "", kommoId: f["Kommo ID"] || "", clickup: f.ClickUp || "",
@@ -103,7 +105,7 @@ function leadFields(l, s, users, isNew, prev = {}) {
   set("Potencial", "potencial" in l ? oneOfL(l.potencial, LX.POTENTIAL, prev.Potencial) : undefined);
   set("Valor estimado", "valor" in l ? Math.max(0, Math.round(Number(l.valor) || 0)) : undefined);
   set("Probabilidad", "prob" in l ? (l.prob === null || l.prob === "" ? null : Math.min(100, Math.max(0, Math.round(Number(l.prob) || 0)))) : undefined);
-  if ("accion" in l) { f["Próxima acción"] = oneOf(l.accion, ACTIONS); f["Fecha próxima acción"] = f["Próxima acción"] ? date(l.accionFecha) : null; f["Nota próxima acción"] = f["Próxima acción"] ? str(l.accionNota, 200) : ""; }
+  if ("accion" in l) { f["Próxima acción"] = oneOf(l.accion, ACTIONS); f["Fecha próxima acción"] = f["Próxima acción"] ? date(l.accionFecha) : null; f["Nota próxima acción"] = f["Próxima acción"] ? str(l.accionNota, 200) : ""; f["Hora próxima acción"] = f["Próxima acción"] ? hhmm(l.accionHora) : ""; }
   set("Notas", "notas" in l ? str(l.notas, 20000) : undefined);
   // Fase 2 (preparado): ids de Holded / Kommo y enlace de ClickUp
   set("Holded ID", "holdedId" in l ? str(l.holdedId, 60) : undefined);
@@ -185,8 +187,8 @@ async function registerActivity(s, { leadId, tipo, resultado, texto, contacto, n
     if (!prev["Primer contacto"]) upd["Primer contacto"] = new Date().toISOString();
     if (estadoPrev === "Nuevo") Object.assign(upd, stageFields(prev, "Contactado"));
   }
-  if (next && oneOf(next.accion, ACTIONS)) { upd["Próxima acción"] = next.accion; upd["Fecha próxima acción"] = date(next.fecha); upd["Nota próxima acción"] = str(next.nota, 200); }
-  else if (clearNext) { upd["Próxima acción"] = null; upd["Fecha próxima acción"] = null; upd["Nota próxima acción"] = ""; }
+  if (next && oneOf(next.accion, ACTIONS)) { upd["Próxima acción"] = next.accion; upd["Fecha próxima acción"] = date(next.fecha); upd["Nota próxima acción"] = str(next.nota, 200); upd["Hora próxima acción"] = hhmm(next.hora); }
+  else if (clearNext) { upd["Próxima acción"] = null; upd["Fecha próxima acción"] = null; upd["Nota próxima acción"] = ""; upd["Hora próxima acción"] = ""; }
   const r = Object.keys(upd).length ? await updateRecord(T.leads, leadId, upd) : await getRecord(T.leads, leadId);
   if (upd.Estado && upd.Estado !== estadoPrev) await logStage(leadId, estadoPrev, upd.Estado, s, "Automático al registrar el primer contacto");
   return { r, a };
@@ -250,7 +252,7 @@ export default handler(async (req) => {
       const estado = oneOf(b.estado, STAGES);
       if (!estado) throw new HttpError(400, "Estado no válido");
       const fields = stageFields(prev, estado, b.motivo, b.motivoDetalle);
-      if (!OPEN.includes(estado)) { fields["Próxima acción"] = null; fields["Fecha próxima acción"] = null; fields["Nota próxima acción"] = ""; }
+      if (!OPEN.includes(estado)) { fields["Próxima acción"] = null; fields["Fecha próxima acción"] = null; fields["Nota próxima acción"] = ""; fields["Hora próxima acción"] = ""; }
       const r = await updateRecord(T.leads, b.id, fields);
       await logStage(b.id, prev.Estado || "Nuevo", estado, s, estado === "Perdido" ? `Motivo: ${fields["Motivo pérdida"]}${fields["Detalle pérdida"] ? " · " + fields["Detalle pérdida"] : ""}` : "");
       return json({ id: r.id, lead: leadOut(r) });
@@ -259,7 +261,7 @@ export default handler(async (req) => {
     case "setNext": {
       await loadLead(b.id, s);
       const accion = oneOf(b.accion, ACTIONS);
-      const r = await updateRecord(T.leads, b.id, { "Próxima acción": accion, "Fecha próxima acción": accion ? date(b.fecha) : null, "Nota próxima acción": accion ? str(b.nota, 200) : "" });
+      const r = await updateRecord(T.leads, b.id, { "Próxima acción": accion, "Fecha próxima acción": accion ? date(b.fecha) : null, "Nota próxima acción": accion ? str(b.nota, 200) : "", "Hora próxima acción": accion ? hhmm(b.hora) : "" });
       return json({ id: r.id, lead: leadOut(r) });
     }
     /* registrar llamada, WhatsApp, email, visita o nota (+ próxima acción) */
@@ -371,7 +373,7 @@ export default handler(async (req) => {
       if (est && est !== (r.fields?.Estado || "Nuevo")) {
         const before = r.fields?.Estado || "Nuevo";
         const fields = stageFields(r.fields || {}, est, b.motivo, b.motivoDetalle);
-        if (!OPEN.includes(est)) { fields["Próxima acción"] = null; fields["Fecha próxima acción"] = null; fields["Nota próxima acción"] = ""; }
+        if (!OPEN.includes(est)) { fields["Próxima acción"] = null; fields["Fecha próxima acción"] = null; fields["Nota próxima acción"] = ""; fields["Hora próxima acción"] = ""; }
         r = await updateRecord(T.leads, leadId, fields);
         await logStage(leadId, before, est, s, est === "Perdido" ? `Motivo: ${fields["Motivo pérdida"]}` : "Desde la tarea semanal");
       }
